@@ -53,6 +53,53 @@ async def _send(settings: Settings, *, to: str, subject: str, text: str) -> None
     )
 
 
+async def _push(settings: Settings, *, recipient_user_id: int, title: str, description: str, kind: str) -> bool:
+    """In-app notification (the bell in the Hub header), delivered live over the notifications websocket."""
+    secret = (settings.ws_internal_secret or "").strip()
+    if not secret:
+        _log.warning("legal hub notify skipped: WS_INTERNAL_SECRET is empty")
+        return False
+    urls = [url for url in ((settings.notification_push_url or "").strip(),) if url]
+    service = (settings.notifications_service_url or "").strip().rstrip("/")
+    if service and f"{service}/notifications/system" not in urls:
+        urls.append(f"{service}/notifications/system")
+    body = {
+        "recipient_user_id": int(recipient_user_id),
+        "title": title[:500],
+        "description": description[:2000],
+        "notification_type": f"legal_hub_{kind}"[:64],
+    }
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        for url in urls:
+            try:
+                response = await client.post(url, json=body, headers={"X-Internal-Key": secret})
+            except Exception as exc:  # noqa: BLE001 — try the next endpoint
+                _log.warning("legal hub notify error url=%s err=%s", url, exc)
+                continue
+            if response.status_code < 400:
+                return True
+            _log.warning("legal hub notify failed url=%s status=%s", url, response.status_code)
+    return False
+
+
+def task_message(kind: str, *, who: str, title: str, project: str, due_on: str | None) -> tuple[str, str]:
+    """Subject and body (without the link) of a task notification."""
+    when = f"\nСрок: {due_on}" if due_on else ""
+    matter = f"\nПроект: {project}" if project else ""
+    if kind == "comment":
+        return f"Комментарий к задаче: {title}", f"{who} написал в задаче «{title}».{matter}"
+    if kind == "review":
+        return f"Задача на проверке: {title}", f"{who} отправил вам на проверку задачу «{title}».{matter}{when}"
+    if kind == "returned":
+        return f"Задача возвращена на доработку: {title}", f"{who} вернул(а) вам задачу «{title}» на доработку.{matter}{when}"
+    if kind == "approved":
+        return f"Работа принята: {title}", f"{who} принял(а) вашу работу по задаче «{title}».{matter}"
+    if kind == "dates":
+        extra = f"\n{due_on}" if due_on else ""
+        return f"Изменены сроки: {title}", f"{who} изменил сроки задачи «{title}».{matter}{extra}"
+    return f"Новая задача: {title}", f"{who} назначил вам задачу «{title}».{matter}{when}"
+
+
 async def notify_assignee(
     settings: Settings,
     *,
@@ -62,11 +109,16 @@ async def notify_assignee(
     title: str,
     project: str,
     due_on: str | None,
-    kind: str,
+    kind: str,ё
 ) -> None:
-    if not smtp_ready(settings) or not authorization or assignee_user_id <= 0:
+    if assignee_user_id <= 0 or int(actor.get("id") or 0) == assignee_user_id:
         return
-    if int(actor.get("id") or 0) == assignee_user_id:
+    subject, text = task_message(kind, who=_display(actor), title=title, project=project, due_on=due_on)
+    try:
+        await _push(settings, recipient_user_id=assignee_user_id, title=subject, description=text, kind=kind)
+    except Exception:
+        _log.exception("legal hub in-app notification was not sent")
+    if not smtp_ready(settings) or not authorization:
         return
     try:
         profile = await _profile(settings, authorization, assignee_user_id)
@@ -74,28 +126,7 @@ async def notify_assignee(
         if not email or "@" not in email:
             return
         link = f"{settings.public_app_url.rstrip('/')}/legal-hub"
-        who = _display(actor)
-        when = f"\nСрок: {due_on}" if due_on else ""
-        matter = f"\nПроект: {project}" if project else ""
-        if kind == "comment":
-            subject = f"Комментарий к задаче: {title}"
-            text = f"{who} написал в задаче «{title}».{matter}\n\n{link}"
-        elif kind == "review":
-            subject = f"Задача на проверке: {title}"
-            text = f"{who} отправил вам на проверку задачу «{title}».{matter}{when}\n\n{link}"
-        elif kind == "returned":
-            subject = f"Задача возвращена на доработку: {title}"
-            text = f"{who} вернул(а) вам задачу «{title}» на доработку.{matter}{when}\n\n{link}"
-        elif kind == "approved":
-            subject = f"Работа принята: {title}"
-            text = f"{who} принял(а) вашу работу по задаче «{title}».{matter}\n\n{link}"
-        elif kind == "dates":
-            subject = f"Изменены сроки: {title}"
-            extra = f"\n{due_on}" if due_on else ""
-            text = f"{who} изменил сроки задачи «{title}».{matter}{extra}\n\n{link}"
-        else:
-            subject = f"Новая задача: {title}"
-            text = f"{who} назначил вам задачу «{title}».{matter}{when}\n\n{link}"
-        await _send(settings, to=email, subject=subject, text=text)
+        await _send(settings, to=email, subject=subject, text=f"{text}\n\n{link}")
     except Exception:
         _log.exception("legal hub mail was not sent")
+

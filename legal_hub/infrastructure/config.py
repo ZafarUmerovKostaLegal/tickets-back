@@ -25,6 +25,15 @@ class Settings(BaseSettings):
     drive_upload_chunk_bytes: int = Field(default=8 * 1024 * 1024, validation_alias=AliasChoices("LEGAL_HUB_DRIVE_UPLOAD_CHUNK_BYTES", "drive_upload_chunk_bytes"))
     drive_disk_reserve_bytes: int = Field(default=2 * 1024 * 1024 * 1024, validation_alias=AliasChoices("LEGAL_HUB_DRIVE_DISK_RESERVE_BYTES", "drive_disk_reserve_bytes"))
     drive_upload_ttl_hours: int = Field(default=48, validation_alias=AliasChoices("LEGAL_HUB_DRIVE_UPLOAD_TTL_HOURS", "drive_upload_ttl_hours"))
+    notification_push_url: str = Field(
+        default="http://gateway:1234/api/v1/notifications/system",
+        validation_alias=AliasChoices("NOTIFICATION_PUSH_URL"),
+    )
+    notifications_service_url: str = Field(
+        default="http://notifications:1237",
+        validation_alias=AliasChoices("NOTIFICATIONS_SERVICE_URL"),
+    )
+    ws_internal_secret: str = Field(default="", validation_alias=AliasChoices("WS_INTERNAL_SECRET"))
     mail_from: str = Field(default="", validation_alias=AliasChoices("LEGAL_HUB_MAIL_FROM", "EXPENSE_MAIL_FROM", "SMTP_FROM"))
 
     @field_validator("auth_service_url", mode="before")

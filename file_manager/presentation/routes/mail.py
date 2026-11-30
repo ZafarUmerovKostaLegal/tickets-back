@@ -180,8 +180,9 @@ async def lookup_filings(
     viewer: Viewer = Depends(get_viewer),
 ):
     """
-    Filings of these messages (and of their thread) in matters the viewer can read — also those filed by
-    colleagues into documents the viewer cannot open (``visible: false``): the letter is filed only once.
+    Filings of these messages (and of their thread) — also those filed by colleagues into documents or
+    matters the viewer cannot open (``visible: false``): the letter is filed only once, so the viewer sees
+    where it already lives (matter name only) before filing a duplicate into another matter.
     """
     ids = sorted({normalize_message_id(raw) for raw in body.messageIds} - {""})
     conversation = body.conversationId.strip()
@@ -212,8 +213,9 @@ async def lookup_filings(
         return {"filings": []}
     dirx = await directory(viewer)
     level_map, _, _ = await levels(session, viewer, dirx)
-    rows = [(filing, doc) for filing, doc in rows if has_level(level_map.get(doc.matter_id), "read")]
-    paths = await _folder_paths(session, {doc.folder_id for _, doc in rows if doc.folder_id})
+    readable = {doc.matter_id for _, doc in rows if has_level(level_map.get(doc.matter_id), "read")}
+    visible_ids &= {doc.id for _, doc in rows if doc.matter_id in readable}
+    paths = await _folder_paths(session, {doc.folder_id for _, doc in rows if doc.folder_id and doc.matter_id in readable})
     out: list[dict] = []
     seen: set[tuple[str, str]] = set()
     for filing, doc in rows:
@@ -221,18 +223,23 @@ async def lookup_filings(
         if key in seen:
             continue
         seen.add(key)
+        visible = doc.id in visible_ids
+        known = doc.matter_id in readable
+        # In a matter the viewer cannot read only the matter (and who filed it) is revealed — no folder, no file.
+        location = _location(dirx, doc.matter_id, doc.folder_id if known else None, paths)
         out.append({
-            **_location(dirx, doc.matter_id, doc.folder_id, paths),
+            **location,
             "messageId": filing.message_id,
             "conversationId": filing.conversation_id,
             "sameMessage": bool(filing.message_id) and filing.message_id in ids,
             "kind": filing.kind,
-            "documentId": doc.id,
-            "documentName": doc.name,
-            "version": doc.current_version,
+            "documentId": doc.id if known else "",
+            "documentName": doc.name if known else "",
+            "version": doc.current_version if known else 0,
             "filedBy": filing.filed_by_name,
             "filedAt": iso(filing.filed_at),
-            "visible": doc.id in visible_ids,
+            "visible": visible,
+            "matterAccess": known,
         })
     return {"filings": out}
 

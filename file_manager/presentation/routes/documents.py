@@ -186,6 +186,11 @@ async def document_link(
     instead of pulling gigabytes through JavaScript memory."""
     doc = await live_document(session, document_id, viewer)
     _, matter, _ = await require_matter(session, viewer, doc.matter_id, "read")
+    if not inline:
+        try:
+            await require_matter(session, viewer, doc.matter_id, "manage")
+        except HTTPException as exc:
+            raise HTTPException(status_code=403, detail="Скачивать файлы могут только управляющие matter — откройте файл в просмотре") from exc
     wanted = version or doc.current_version
     exists = await session.scalar(
         select(VersionModel.id).where(VersionModel.document_id == doc.id, VersionModel.version == wanted).limit(1)

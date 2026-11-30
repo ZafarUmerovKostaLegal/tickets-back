@@ -171,6 +171,9 @@ services:
       - LEGAL_HUB_SMTP_PASSWORD=${LEGAL_HUB_SMTP_PASSWORD:-${EXPENSE_SMTP_PASSWORD:-}}
       - LEGAL_HUB_SMTP_USE_TLS=${LEGAL_HUB_SMTP_USE_TLS:-${EXPENSE_SMTP_USE_TLS:-true}}
       - LEGAL_HUB_MAIL_FROM=${LEGAL_HUB_MAIL_FROM:-${EXPENSE_MAIL_FROM:-}}
+      - NOTIFICATION_PUSH_URL=${NOTIFICATION_PUSH_URL:-http://gateway:1234/api/v1/notifications/system}
+      - NOTIFICATIONS_SERVICE_URL=${NOTIFICATIONS_SERVICE_URL:-http://notifications:1237}
+      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
     volumes:
       - legal_hub_data:/app/data
     healthcheck:

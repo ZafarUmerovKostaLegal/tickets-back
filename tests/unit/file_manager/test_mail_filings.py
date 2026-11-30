@@ -71,10 +71,15 @@ def test_lookup_finds_where_message_was_filed(env):
     thread = client.post(f"{BASE}/mail/lookup", json={"messageIds": ["other@x"], "conversationId": "conv-1"}).json()
     assert thread["filings"][0]["sameMessage"] is False
 
-    # A colleague without access to the matter does not learn where it was filed.
+    # A colleague without access to the matter learns only the matter — so the letter is not filed twice.
     state["viewer"] = Viewer(2, "Lawyer L", False, False, "Bearer y")
     state["tt"] = set()
-    assert client.post(f"{BASE}/mail/lookup", json={"messageIds": ["abc@x.com"]}).json()["filings"] == []
+    hidden = client.post(f"{BASE}/mail/lookup", json={"messageIds": ["abc@x.com"]}).json()["filings"]
+    assert len(hidden) == 1
+    assert hidden[0]["matterName"] == "Acme v. Beta" and hidden[0]["matterAccess"] is False
+    assert hidden[0]["visible"] is False and hidden[0]["documentId"] == "" and hidden[0]["documentName"] == ""
+    assert hidden[0]["folderId"] is None and hidden[0]["folderPath"] == []
+    assert client.post(f"{BASE}/mail/lookup", json={"messageIds": ["other@x"], "conversationId": "conv-1"}).json()["filings"] == []
 
 
 def test_upload_without_mail_fields_records_nothing(env):

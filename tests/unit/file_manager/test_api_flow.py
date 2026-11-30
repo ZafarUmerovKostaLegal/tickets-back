@@ -488,3 +488,17 @@ def test_directory_totals_are_only_for_managers(env):
     plain = client.get(f"{base}/clients").json()
     assert "stats" not in plain
     assert plain["viewer"]["canManage"] is False
+
+
+def test_only_matter_managers_get_download_links(env):
+    client, state, Viewer = env
+    base = "/api/v1/files"
+    folder_id = next(f["id"] for f in client.get(f"{base}/matters/m1/browse").json()["folders"] if f["name"] == "Agreements")
+    state["viewer"] = Viewer(2, "Lawyer L", False, False, "Bearer y")
+    doc = client.post(f"{base}/matters/m1/documents", data={"folderId": folder_id},
+                      files={"files": ("Memo.pdf", b"%PDF-1.4 memo", "application/pdf")}).json()["documents"][0]
+    refused = client.post(f"{base}/documents/{doc['id']}/link")
+    assert refused.status_code == 403 and "управляющие" in refused.json()["detail"]
+    assert client.post(f"{base}/documents/{doc['id']}/link", params={"inline": True}).status_code == 200
+    state["viewer"] = Viewer(1, "Partner P", True, False, "Bearer x")
+    assert client.post(f"{base}/documents/{doc['id']}/link").status_code == 200
