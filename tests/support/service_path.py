@@ -21,6 +21,7 @@ _SERVICE_DIR_NAMES = (
     "file_manager",
     "file_guard",
     "correspondence",
+    "kosta_daily",
 )
 
 

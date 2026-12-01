@@ -20,6 +20,7 @@ from presentation.routes import (
     push_routes,
     retention_routes,
     rooms_routes,
+    secret_santa_routes,
 )
 
 KOSTA_DAILY_API_PREFIX = "/api/v1/kosta-daily"
@@ -101,3 +102,4 @@ app.include_router(checklists_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(push_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(attachments_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(retention_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
+app.include_router(secret_santa_routes.router, prefix=KOSTA_DAILY_API_PREFIX)

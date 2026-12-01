@@ -215,3 +215,30 @@ class ChatReadStateModel(Base):
     user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     last_read_message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+_SANTA_ID = BigInteger().with_variant(Integer, "sqlite")
+
+
+class SecretSantaGameModel(Base):
+    __tablename__ = "secret_santa_games"
+
+    id: Mapped[int] = mapped_column(_SANTA_ID, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False, default="Тайный Санта")
+    budget: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    exchange_on: Mapped[str] = mapped_column(String(10), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    drawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SecretSantaParticipantModel(Base):
+    __tablename__ = "secret_santa_participants"
+    __table_args__ = (UniqueConstraint("game_id", "user_id", name="uq_secret_santa_participant"),)
+
+    id: Mapped[int] = mapped_column(_SANTA_ID, primary_key=True, autoincrement=True)
+    game_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("secret_santa_games.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    receiver_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    revealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

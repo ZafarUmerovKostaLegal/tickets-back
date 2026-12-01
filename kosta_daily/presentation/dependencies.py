@@ -15,6 +15,7 @@ class CurrentEmployee:
     display_name: str
     role: str
     is_archived: bool
+    email: str = ""
 
 
 async def _fetch_auth_user(authorization: str) -> dict:
@@ -55,6 +56,7 @@ async def get_current_employee(
         display_name=(data.get("display_name") or data.get("email") or "").strip(),
         role=(data.get("role") or "Сотрудник").strip(),
         is_archived=bool(data.get("is_archived")),
+        email=str(data.get("email") or "").strip().lower(),
     )
 
 
