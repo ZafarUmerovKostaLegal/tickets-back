@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.secret_santa import MIN_PARTICIPANTS, draw_pairs, is_santa_admin, santa_allowed, wheel_names
+from application.secret_santa import MIN_PARTICIPANTS, draw_pairs, is_santa_admin, santa_allowed
 from infrastructure.database import get_session
 from infrastructure.models import SecretSantaGameModel, SecretSantaParticipantModel
 from presentation.dependencies import CurrentEmployee, get_current_employee
@@ -73,7 +73,7 @@ def _require_admin(employee: CurrentEmployee) -> None:
 @router.get("")
 async def my_santa(session: Session, employee: Employee) -> dict:
     game = await _current_game(session)
-    out: dict = {"game": _game_out(game), "isAdmin": is_santa_admin(employee.role) or santa_allowed(employee.email), "participant": False, "revealed": False, "receiver": None, "wheel": []}
+    out: dict = {"game": _game_out(game), "isAdmin": is_santa_admin(employee.role) or santa_allowed(employee.email), "participant": False, "revealed": False, "receiver": None, "participantCount": 0}
     if game is None:
         return out
     people = await _participants(session, game.id)
@@ -81,7 +81,7 @@ async def my_santa(session: Session, employee: Employee) -> dict:
     if me is None:
         return out
     out["participant"] = True
-    out["wheel"] = wheel_names([row.display_name for row in people if row.user_id != employee.id])
+    out["participantCount"] = len(people)
     if game.status == "drawn" and me.revealed_at is not None and me.receiver_user_id is not None:
         receiver = next((row for row in people if row.user_id == me.receiver_user_id), None)
         out["revealed"] = True

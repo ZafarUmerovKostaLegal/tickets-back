@@ -82,7 +82,7 @@ def test_game_flow_keeps_pairs_secret(santa):
 
     before = santa.as_user(10).call("GET", "/secret-santa").json()
     assert before["participant"] is True and before["game"]["status"] == "draft"
-    assert sorted(before["wheel"]) == ["Iroda", "Nail", "Zafar"]
+    assert before["participantCount"] == 4 and "wheel" not in before
     assert santa.call("POST", "/secret-santa/reveal").status_code == 409
 
     assert santa.as_user(1, "Администратор").call("POST", "/secret-santa/admin/draw").json()["revealedCount"] == 0
@@ -102,7 +102,7 @@ def test_game_flow_keeps_pairs_secret(santa):
     assert admin["revealedCount"] == 4 and all(set(p) == {"userId", "name"} for p in admin["participants"])
 
     outsider = santa.as_user(99).call("GET", "/secret-santa").json()
-    assert outsider["participant"] is False and outsider["wheel"] == []
+    assert outsider["participant"] is False and outsider["participantCount"] == 0
     assert santa.call("POST", "/secret-santa/reveal").status_code == 403
 
     changed = santa.as_user(1, "Администратор").call("PUT", "/secret-santa/admin", json={"participants": people[:3]})

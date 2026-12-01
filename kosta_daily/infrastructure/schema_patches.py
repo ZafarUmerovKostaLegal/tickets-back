@@ -204,6 +204,17 @@ async def apply_chat_push_subscriptions_table(conn: AsyncConnection) -> None:
     )
 
 
+async def apply_chat_member_mute_column(conn: AsyncConnection) -> None:
+    await conn.execute(
+        text(
+            """
+            ALTER TABLE chat_room_members
+            ADD COLUMN IF NOT EXISTS muted_until TIMESTAMPTZ NULL
+            """
+        )
+    )
+
+
 REGISTERED_CHAT_SCHEMA_PATCHES: list[tuple[str, PatchFn]] = [
     ("chat_reply_and_kind_columns", apply_chat_reply_and_kind_columns),
     ("chat_reactions_table", apply_chat_reactions_table),
@@ -211,4 +222,5 @@ REGISTERED_CHAT_SCHEMA_PATCHES: list[tuple[str, PatchFn]] = [
     ("chat_checklists_tables", apply_chat_checklists_tables),
     ("chat_pinned_messages_table", apply_chat_pinned_messages_table),
     ("chat_push_subscriptions_table", apply_chat_push_subscriptions_table),
+    ("chat_member_mute_column", apply_chat_member_mute_column),
 ]

@@ -178,6 +178,25 @@ def test_board_drag_cannot_skip_review(hub):
     assert lawyer.call("PATCH", f"/tasks/{task['id']}", json={"boardColumn": "partner", "title": "Lease memo v2"}).status_code < 300
 
 
+def test_task_can_be_fully_edited(hub):
+    task = hub.as_user(PARTNER).task("Draft", assigneeUserId=11, projectId="p1", projectLabel="Falcon")
+    lawyer = hub.as_user(LAWYER)
+    edited = lawyer.ok("PATCH", f"/tasks/{task['id']}", json={
+        "title": "  Share purchase agreement ", "priority": "high", "instructions": "Check the warranties",
+        "important": True, "projectId": "p2", "projectLabel": "Orion",
+        "assigneeUserId": 12, "assigneeName": "Junior A", "assigneeCode": "JA",
+    })
+    assert (edited["title"], edited["priority"], edited["instructions"], edited["important"]) == ("Share purchase agreement", "high", "Check the warranties", True)
+    assert (edited["projectId"], edited["projectLabel"], edited["assigneeUserId"], edited["assigneeCode"]) == ("p2", "Orion", 12, "JA")
+    assert lawyer.call("PATCH", f"/tasks/{task['id']}", json={"priority": "urgent"}).status_code == 422
+    assert lawyer.call("PATCH", f"/tasks/{task['id']}", json={"title": "   "}).status_code in (400, 422)
+    history = hub.as_user(PARTNER).ok("GET", f"/tasks/{task['id']}")["history"]
+    assert history[-1]["kind"] == "edited" and "Название" in history[-1]["text"] and "проект" in history[-1]["text"]
+    lawyer.ok("PATCH", f"/tasks/{task['id']}", json={"priority": "high"})
+    assert hub.as_user(PARTNER).ok("GET", f"/tasks/{task['id']}")["history"][-1]["kind"] == "edited"
+    assert len([e for e in hub.ok("GET", f"/tasks/{task['id']}")["history"] if e["kind"] == "edited"]) == 1
+
+
 def test_checker_can_drag_a_card_straight_to_approved(hub):
     task = hub.as_user(PARTNER).task("Share pledge", assigneeUserId=11, status="progress")
     lawyer = hub.as_user(LAWYER)

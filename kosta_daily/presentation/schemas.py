@@ -173,6 +173,7 @@ class RoomOut(BaseModel):
     my_role: str = Field(..., alias="myRole")
     last_message: MessageOut | None = Field(None, alias="lastMessage")
     unread_count: int = Field(0, alias="unreadCount")
+    muted_until: datetime | None = Field(None, alias="mutedUntil")
     is_company_channel: bool = Field(False, alias="isCompanyChannel")
     is_channel: bool = Field(False, alias="isChannel")
     can_post: bool = Field(True, alias="canPost")
@@ -546,6 +547,7 @@ def room_to_out(row, *, polls_by_msg: dict | None = None, votes_by_poll: dict | 
         my_role=row.member_role,
         last_message=last_out,
         unread_count=row.unread_count,
+        muted_until=row.muted_until,
         is_company_channel=room.slug == KOSTA_DAILY_SLUG,
         is_channel=is_channel,
         can_post=_room_can_post(room, row.member_role),

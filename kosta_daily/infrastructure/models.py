@@ -55,6 +55,7 @@ class ChatRoomMemberModel(Base):
     user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     role: Mapped[str] = mapped_column(String(16), nullable=False, default=MEMBER_ROLE_MEMBER)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ChatMessageModel(Base):

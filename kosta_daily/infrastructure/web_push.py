@@ -180,7 +180,8 @@ async def _deliver(
     room = await repo.get_room(room_id)
     if room is None:
         return
-    recipients = [uid for uid in await repo.member_user_ids(room_id) if uid != author_user_id]
+    muted = await repo.muted_user_ids(room_id)
+    recipients = [uid for uid in await repo.member_user_ids(room_id) if uid != author_user_id and uid not in muted]
     subscriptions = await repo.push_subscriptions_for_users(recipients)
     if not subscriptions:
         return

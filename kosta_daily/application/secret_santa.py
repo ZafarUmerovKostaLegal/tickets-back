@@ -29,10 +29,3 @@ def draw_pairs(user_ids: list[int]) -> dict[int, int]:
     rng.shuffle(order)
     return {order[i]: order[(i + 1) % len(order)] for i in range(len(order))}
 
-
-def wheel_names(names: list[str], *, size: int = 12) -> list[str]:
-    """Names on the wheel are decoration: shuffled every time, so their order tells nothing."""
-    pool = [name for name in names if name.strip()]
-    rng = secrets.SystemRandom()
-    rng.shuffle(pool)
-    return pool[:size]

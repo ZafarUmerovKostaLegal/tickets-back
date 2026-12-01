@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+TASK_PRIORITIES = frozenset({"high", "normal", "low"})
+
 TASK_STATUSES = frozenset({
     "in_progress",
     "waiting_external",

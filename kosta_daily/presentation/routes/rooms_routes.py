@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from infrastructure.config import get_settings
@@ -10,7 +12,7 @@ from infrastructure.database import get_session
 from infrastructure.file_storage import save_chat_file
 from infrastructure.realtime_push import push_chat_event
 from infrastructure.web_push import deliver_chat_browser_push
-from infrastructure.repositories import ChatRepository
+from infrastructure.repositories import MUTE_FOREVER, ChatRepository
 from presentation.dependencies import get_current_user_id
 from presentation.schemas import (
     AddRoomMembersBody,
@@ -436,6 +438,31 @@ async def post_message_with_file(
         content_type=file.content_type,
     )
     return out
+
+
+class MuteBody(BaseModel):
+    minutes: int | None = Field(default=None, ge=0, le=60 * 24 * 365)
+
+
+@router.put("/{room_id}/mute")
+async def mute_room(
+    room_id: int,
+    body: MuteBody,
+    user_id: Annotated[int, Depends(get_current_user_id)],
+    session: AsyncSession = Depends(get_session),
+):
+    """minutes=None turns notifications back on, 0 mutes forever."""
+    if body.minutes is None:
+        until = None
+    elif body.minutes == 0:
+        until = MUTE_FOREVER
+    else:
+        until = datetime.now(timezone.utc) + timedelta(minutes=body.minutes)
+    repo = ChatRepository(session)
+    if not await repo.set_muted_until(user_id, room_id, until):
+        raise HTTPException(status_code=404, detail="Room not found")
+    await session.commit()
+    return {"mutedUntil": until.isoformat() if until else None}
 
 
 @router.post("/{room_id}/read")

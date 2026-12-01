@@ -50,6 +50,18 @@ class RoomListRow:
     member_role: str
     last_message: ChatMessageModel | None
     unread_count: int
+    muted_until: datetime | None = None
+
+
+MUTE_FOREVER = datetime(2100, 1, 1, tzinfo=timezone.utc)
+
+
+def mute_active(until: datetime | None, now: datetime | None = None) -> bool:
+    if until is None:
+        return False
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=timezone.utc)
+    return until > (now or datetime.now(timezone.utc))
 
 
 class ChatRepository:
@@ -113,17 +125,23 @@ class ChatRepository:
     async def list_rooms_for_user(self, user_id: int) -> list[RoomListRow]:
         await self.ensure_company_membership(user_id)
         r = await self._session.execute(
-            select(ChatRoomModel, ChatRoomMemberModel.role)
+            select(ChatRoomModel, ChatRoomMemberModel.role, ChatRoomMemberModel.muted_until)
             .join(ChatRoomMemberModel, ChatRoomMemberModel.room_id == ChatRoomModel.id)
             .where(ChatRoomMemberModel.user_id == user_id)
             .order_by(ChatRoomModel.room_type.asc(), ChatRoomModel.id.asc())
         )
         rows: list[RoomListRow] = []
-        for room, role in r.all():
+        for room, role, muted_until in r.all():
             last_msg = await self._last_message(room.id)
             unread = await self._unread_count(user_id, room.id, last_msg.id if last_msg else None)
             rows.append(
-                RoomListRow(room=room, member_role=str(role), last_message=last_msg, unread_count=unread)
+                RoomListRow(
+                    room=room,
+                    member_role=str(role),
+                    last_message=last_msg,
+                    unread_count=unread,
+                    muted_until=muted_until if mute_active(muted_until) else None,
+                )
             )
         def _sort_key(x: RoomListRow) -> tuple:
             if x.room.slug == KOSTA_DAILY_SLUG:
@@ -438,6 +456,24 @@ class ChatRepository:
         await self._session.execute(
             delete(ChatPushSubscriptionModel).where(ChatPushSubscriptionModel.endpoint == endpoint)
         )
+
+    async def set_muted_until(self, user_id: int, room_id: int, until: datetime | None) -> bool:
+        member = await self.is_member(user_id, room_id)
+        if member is None:
+            return False
+        member.muted_until = until
+        await self._session.flush()
+        return True
+
+    async def muted_user_ids(self, room_id: int) -> set[int]:
+        r = await self._session.execute(
+            select(ChatRoomMemberModel.user_id, ChatRoomMemberModel.muted_until).where(
+                ChatRoomMemberModel.room_id == room_id,
+                ChatRoomMemberModel.muted_until.is_not(None),
+            )
+        )
+        now = datetime.now(timezone.utc)
+        return {int(uid) for uid, until in r.all() if mute_active(until, now)}
 
     async def push_subscriptions_for_users(self, user_ids: list[int]) -> list[ChatPushSubscriptionModel]:
         ids = sorted({int(x) for x in user_ids if int(x) > 0})

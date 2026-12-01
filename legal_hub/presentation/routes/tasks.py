@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.task_mail import notify_assignee
-from application.views import TASK_STATUSES, TASK_VIEWS, task_in_view
+from application.views import TASK_PRIORITIES, TASK_STATUSES, TASK_VIEWS, task_in_view
 from infrastructure.config import get_settings
 from infrastructure.database import get_session
 from infrastructure.models import (
@@ -68,6 +68,12 @@ class TaskPatch(BaseModel):
     assigneeUserId: int | None = None
     reviewerUserId: int | None = None
     projectLabel: str | None = Field(default=None, max_length=300)
+    projectId: str | None = Field(default=None, max_length=80)
+    priority: str | None = Field(default=None, max_length=20)
+    instructions: str | None = Field(default=None, max_length=8000)
+    important: bool | None = None
+    assigneeName: str | None = Field(default=None, max_length=200)
+    assigneeCode: str | None = Field(default=None, max_length=16)
     dueOn: date | None = None
     internalOn: date | None = None
     reviewOn: date | None = None
@@ -88,7 +94,14 @@ class TaskPatch(BaseModel):
             raise ValueError("Неизвестный статус задачи")
         return value
 
-    @field_validator("title", "description", "projectLabel")
+    @field_validator("priority")
+    @classmethod
+    def _priority(cls, value: str | None) -> str | None:
+        if value is not None and value.strip() not in TASK_PRIORITIES:
+            raise ValueError("Неизвестный приоритет")
+        return value.strip() if value is not None else None
+
+    @field_validator("title", "description", "projectLabel", "projectId", "instructions", "assigneeName", "assigneeCode")
     @classmethod
     def _strip(cls, value: str | None) -> str | None:
         return value.strip() if isinstance(value, str) else value
@@ -486,12 +499,28 @@ async def patch_task(
         row.review_on.isoformat() if row.review_on else None,
         row.due_on.isoformat() if row.due_on else None,
     )
+    edited: list[str] = []
+
+    def _set(attr: str, key: str, label: str) -> None:
+        if key in data and data[key] is not None and getattr(row, attr) != data[key]:
+            setattr(row, attr, data[key])
+            if label and label not in edited:
+                edited.append(label)
+
     if "title" in data:
         if not data["title"]:
             raise HTTPException(status_code=400, detail="Укажите название задачи")
-        row.title = data["title"]
-    if "description" in data:
-        row.description = data["description"]
+        _set("title", "title", "название")
+    _set("description", "description", "описание")
+    _set("instructions", "instructions", "инструкции")
+    _set("priority", "priority", "приоритет")
+    _set("important", "important", "")
+    _set("project_label", "projectLabel", "проект")
+    _set("project_id", "projectId", "проект")
+    if "assigneeUserId" in data and data["assigneeUserId"] is not None and data["assigneeUserId"] != row.assignee_user_id:
+        edited.append("исполнитель")
+    _set("assignee_name", "assigneeName", "")
+    _set("assignee_code", "assigneeCode", "")
     if "status" in data and data["status"] is not None:
         row.status = data["status"]
     if "assigneeUserId" in data:
@@ -503,8 +532,6 @@ async def patch_task(
         row.reviewer_user_id = None
     elif "reviewerUserId" in data:
         row.reviewer_user_id = _positive_user(data["reviewerUserId"], "проверяющий")
-    if "projectLabel" in data:
-        row.project_label = data["projectLabel"]
     if "boardColumn" in data and data["boardColumn"] is not None:
         row.board_column = data["boardColumn"]
     if "approval" in data and data["approval"] is not None:
@@ -524,6 +551,16 @@ async def patch_task(
     elif "dueOn" in data:
         row.due_on = data["dueOn"]
     now = datetime.now(timezone.utc)
+    if edited:
+        session.add(LegalHubTaskEventModel(
+            id=str(uuid4()),
+            task_id=row.id,
+            kind="edited",
+            actor_name=_display(user),
+            actor_user_id=_user_id(user),
+            text=", ".join(edited).capitalize(),
+            created_at=now,
+        ))
     if body.notifyReview:
         file_count = len(list(await session.scalars(
             select(LegalHubTaskFileModel.id).where(LegalHubTaskFileModel.task_id == row.id)
