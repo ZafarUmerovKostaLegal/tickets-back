@@ -333,6 +333,7 @@ async def create_task(
         task_id=row.id,
         kind="created",
         actor_name=_display(user),
+        actor_user_id=_user_id(user),
         text=body.title,
         created_at=now,
     ))
@@ -536,6 +537,7 @@ async def patch_task(
             task_id=row.id,
             kind="review",
             actor_name=_display(user),
+            actor_user_id=_user_id(user),
             text=row.title,
             created_at=now,
         ))
@@ -617,6 +619,7 @@ async def add_comment(
         task_id=row.id,
         kind="comment",
         actor_name=_display(user),
+        actor_user_id=_user_id(user),
         text=body.text[:180],
         created_at=now,
     ))
@@ -686,6 +689,7 @@ async def add_files(
             task_id=row.id,
             kind="file",
             actor_name=_display(user),
+            actor_user_id=_user_id(user),
             text=name,
             created_at=now,
         ))
@@ -930,6 +934,7 @@ async def task_action(
         task_id=row.id,
         kind=event_kind,
         actor_name=_display(user),
+        actor_user_id=_user_id(user),
         text=f"{event_text}: {comment}"[:500] if comment else event_text,
         created_at=now,
     ))

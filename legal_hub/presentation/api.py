@@ -64,6 +64,15 @@ def _ensure_file_columns(sync_conn) -> None:
         )
 
 
+def _ensure_event_columns(sync_conn) -> None:
+    if sync_conn.dialect.name == "sqlite":
+        rows = sync_conn.exec_driver_sql("PRAGMA table_info(legal_hub_task_events)").fetchall()
+        if rows and "actor_user_id" not in {row[1] for row in rows}:
+            sync_conn.exec_driver_sql("ALTER TABLE legal_hub_task_events ADD COLUMN actor_user_id INTEGER")
+        return
+    sync_conn.exec_driver_sql("ALTER TABLE IF EXISTS legal_hub_task_events ADD COLUMN IF NOT EXISTS actor_user_id INTEGER")
+
+
 def _ensure_folder_columns(sync_conn) -> None:
     columns = ("sidebar_order", "archived_clients", "archived_projects")
     if sync_conn.dialect.name == "sqlite":
@@ -115,6 +124,7 @@ async def lifespan(_: FastAPI):
         await conn.run_sync(_ensure_task_columns)
         await conn.run_sync(_ensure_folder_columns)
         await conn.run_sync(_ensure_file_columns)
+        await conn.run_sync(_ensure_event_columns)
         await conn.run_sync(_ensure_drive_columns)
     async with async_session_factory() as session:
         await purge_stale_drive_uploads(session)

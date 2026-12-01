@@ -211,3 +211,25 @@ def test_project_map_and_stats(hub):
     assert a["id"]
     # Another team sees none of it.
     assert hub.as_user(OUTSIDER).ok("GET", "/projects/map")["projects"] == []
+
+
+def test_daily_activity_shows_what_teammates_did(hub):
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    task = hub.as_user(PARTNER).task("Share pledge", assigneeUserId=11, status="todo", projectLabel="Falcon")
+    hub.as_user(LAWYER).ok("POST", f"/tasks/{task['id']}/action", json={"action": "take"})
+    hub.ok("POST", f"/tasks/{task['id']}/comments", json={"text": "Draft is ready"})
+
+    day = hub.as_user(PARTNER).ok("GET", f"/daily?date={today}&tz=0")
+    people = {p["userId"]: p for p in day["people"]}
+    assert set(people) == {10, 11, 12}
+    assert [e["kind"] for e in people[11]["events"]] == ["taken", "comment"]
+    assert people[11]["name"] == "Lawyer A" and people[11]["events"][0]["projectLabel"] == "Falcon"
+    assert [e["kind"] for e in people[10]["events"]] == ["created"]
+    assert people[12]["events"] == []
+
+    # A member sees colleagues, not the partner; another team sees nothing of it.
+    assert {p["userId"] for p in hub.as_user(JUNIOR).ok("GET", f"/daily?date={today}")["people"]} == {11, 12}
+    assert hub.as_user(OUTSIDER).ok("GET", f"/daily?date={today}")["people"] == [{"userId": 20, "name": "", "events": []}]
+    assert hub.as_user(PARTNER).ok("GET", "/daily?date=2020-01-01")["people"][0]["events"] == []

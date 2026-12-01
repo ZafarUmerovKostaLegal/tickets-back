@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -286,4 +286,59 @@ async def team_stats(session: AsyncSession = Depends(get_session), user: dict = 
             if uid in scope.mates
         ],
         "projects": build_project_map([row for row in rows if not row.archived], today),
+    }
+
+
+def daily_people(scope: TeamScope, today: date) -> dict[int, str]:
+    """A partner sees the whole team; a member sees colleagues, but not the partner."""
+    names: dict[int, str] = {}
+    for team in scope.teams:
+        people = team.people(today)
+        if team.partner_id != scope.user_id and not scope.is_admin:
+            people.discard(team.partner_id)
+        known = {int(member["id"]): str(member.get("name") or "") for member in team.members}
+        known.update({grant.user_id: grant.user_name for grant in team.temps})
+        for uid in people:
+            if uid not in names or not names[uid]:
+                names[uid] = known.get(uid, "")
+    return names
+
+
+@router.get("/daily")
+async def daily_activity(
+    day: date = Query(..., alias="date"),
+    tz_minutes: int = Query(0, alias="tz", ge=-14 * 60, le=14 * 60),
+    session: AsyncSession = Depends(get_session),
+    user: dict = Depends(require_user),
+) -> dict:
+    """What each teammate did with Legal Hub tasks on one day (the viewer's local day)."""
+    scope = await scope_or_503(session, user)
+    people = daily_people(scope, date.today())
+    start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc) - timedelta(minutes=tz_minutes)
+    end = start + timedelta(days=1)
+    rows = (await session.execute(
+        select(LegalHubTaskEventModel, LegalHubTaskModel)
+        .join(LegalHubTaskModel, LegalHubTaskModel.id == LegalHubTaskEventModel.task_id)
+        .where(LegalHubTaskEventModel.created_at >= start, LegalHubTaskEventModel.created_at < end)
+        .order_by(LegalHubTaskEventModel.created_at.asc())
+    )).all()
+    by_name = {name.strip().lower(): uid for uid, name in people.items() if name.strip()}
+    events: dict[int, list[dict]] = defaultdict(list)
+    for event, task in rows:
+        uid = event.actor_user_id if event.actor_user_id is not None else by_name.get((event.actor_name or "").strip().lower())
+        if uid not in people or not in_scope(task, scope):
+            continue
+        created = event.created_at if event.created_at.tzinfo else event.created_at.replace(tzinfo=timezone.utc)
+        events[uid].append({
+            "id": event.id,
+            "kind": event.kind,
+            "text": event.text,
+            "at": created.isoformat(),
+            "taskId": task.id,
+            "taskTitle": task.title,
+            "projectLabel": task.project_label or "",
+        })
+    return {
+        "date": day.isoformat(),
+        "people": [{"userId": uid, "name": name, "events": events.get(uid, [])} for uid, name in people.items()],
     }

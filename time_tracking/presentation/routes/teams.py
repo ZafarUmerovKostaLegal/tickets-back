@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,9 +12,10 @@ from application.auth_user_directory import fetch_auth_user_partner_hints_by_id
 from application.auth_user_pii import hydrate_users_map
 from application.project_partner_requirement import user_satisfies_partner_rule
 from application.team_validation import dedupe_member_ids
+from application.time_entry_out import time_entries_to_out
 from infrastructure.database import get_session
 from infrastructure.models import TimeTrackingUserModel
-from infrastructure.repositories import TeamRepository, TimeTrackingUserRepository
+from infrastructure.repositories import TeamRepository, TimeEntryRepository, TimeTrackingUserRepository
 from presentation.deps import require_bearer_user
 from presentation.schemas import (
     TimeTrackingTeamCreateBody,
@@ -258,3 +261,40 @@ async def delete_team(
     await repo.delete(team_id)
     await session.commit()
     return Response(status_code=204)
+
+
+def daily_scope(teams: list[tuple[int, list[int]]], viewer_id: int) -> list[int]:
+    """Whose day the viewer may see: a partner sees the whole team, a member sees colleagues but not the partner."""
+    seen: dict[int, None] = {}
+    for partner_id, member_ids in teams:
+        if partner_id == viewer_id:
+            people = [partner_id, *member_ids]
+        elif viewer_id in member_ids:
+            people = list(member_ids)
+        else:
+            continue
+        for uid in people:
+            if uid:
+                seen[int(uid)] = None
+    return list(seen)
+
+
+@router.get("/mine/daily")
+async def my_teams_daily_entries(
+    day: date = Query(..., alias="date"),
+    session: AsyncSession = Depends(get_session),
+    viewer: dict = Depends(require_bearer_user),
+) -> dict:
+    """Time entries of the viewer's teammates for one day (Legal Hub daily activity)."""
+    viewer_id = int(viewer.get("id") or 0)
+    repo = TeamRepository(session)
+    rows = await repo.list_all(include_archived=False)
+    members_map = await repo.list_members_by_team_ids([r.id for r in rows])
+    people = daily_scope([(int(r.partner_auth_user_id), [int(x) for x in members_map.get(r.id, [])]) for r in rows], viewer_id)
+    entries = TimeEntryRepository(session)
+    out = []
+    for uid in people:
+        found = [row for row in await entries.list_for_user(uid, day, day) if getattr(row, "voided_at", None) is None]
+        items = await time_entries_to_out(session, found)
+        out.append({"authUserId": uid, "entries": [item.model_dump(mode="json", by_alias=True) for item in items]})
+    return {"date": day.isoformat(), "people": out}

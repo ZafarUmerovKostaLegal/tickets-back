@@ -277,6 +277,7 @@ class LegalHubTaskEventModel(Base):
     task_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     actor_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    actor_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     text: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
