@@ -178,6 +178,18 @@ def test_board_drag_cannot_skip_review(hub):
     assert lawyer.call("PATCH", f"/tasks/{task['id']}", json={"boardColumn": "partner", "title": "Lease memo v2"}).status_code < 300
 
 
+def test_checker_can_drag_a_card_straight_to_approved(hub):
+    task = hub.as_user(PARTNER).task("Share pledge", assigneeUserId=11, status="progress")
+    lawyer = hub.as_user(LAWYER)
+    assert "approve" not in lawyer.ok("GET", f"/tasks/{task['id']}")["actions"]
+    assert lawyer.call("POST", f"/tasks/{task['id']}/action", json={"action": "approve"}).status_code == 409
+
+    author = hub.as_user(PARTNER)
+    assert "approve" in author.ok("GET", f"/tasks/{task['id']}")["actions"]
+    done = author.ok("POST", f"/tasks/{task['id']}/action", json={"action": "approve"})
+    assert done["boardColumn"] == "done" and done["history"][-1]["kind"] == "approved"
+
+
 def test_project_map_and_stats(hub):
     hub.as_user(PARTNER)
     late = (date.today() - timedelta(days=2)).isoformat()

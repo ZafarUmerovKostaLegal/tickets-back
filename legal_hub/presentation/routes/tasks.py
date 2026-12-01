@@ -865,6 +865,9 @@ def allowed_actions(row: LegalHubTaskModel, uid: int, lead: bool = False) -> lis
         out.append("submit")
     if checker and in_review:
         out += ["approve", "return"]
+    elif checker:
+        # The checker may accept the work straight away (e.g. drag the card to «Утверждено»).
+        out.append("approve")
     if assignee or checker:
         out.append("reassign")
     return out

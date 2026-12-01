@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -14,7 +15,7 @@ from application.access import has_level, safe_name
 from infrastructure.database import get_session
 from infrastructure.graph_mail import GraphError, read_conversation
 from infrastructure.config import get_settings
-from infrastructure.models import DocumentModel, EmailFilingModel, FolderModel, VersionModel
+from infrastructure.models import DocumentFingerprintModel, DocumentModel, EmailFilingModel, FolderModel, VersionModel
 from presentation.common import (
     audit, crumbs, directory, folder_in_matter, iso, levels, matter_closed, now, doc_scope, require_matter,
 )
@@ -200,6 +201,21 @@ async def lookup_filings(
         .order_by(EmailFilingModel.filed_at.desc())
         .limit(300)
     )).all()
+    if ids:
+        # Letters dragged into the Hub as .eml files have no filing record — their Message-ID is in the fingerprint.
+        known = {doc.id for _, doc in rows}
+        dropped = (await session.execute(
+            select(DocumentFingerprintModel.message_id, DocumentModel)
+            .join(DocumentModel, DocumentModel.id == DocumentFingerprintModel.document_id)
+            .where(DocumentFingerprintModel.message_id.in_(ids), DocumentModel.deleted_at.is_(None))
+            .order_by(DocumentModel.created_at.desc())
+            .limit(100)
+        )).all()
+        rows = [*rows, *(
+            (SimpleNamespace(message_id=mid, conversation_id="", kind="email",
+                             filed_by_name=doc.created_by_name, filed_at=doc.created_at), doc)
+            for mid, doc in dropped if doc.id not in known
+        )]
     if not rows:
         return {"filings": []}
     scope = await doc_scope(session, viewer)

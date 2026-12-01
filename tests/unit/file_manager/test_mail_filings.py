@@ -82,6 +82,26 @@ def test_lookup_finds_where_message_was_filed(env):
     assert client.post(f"{BASE}/mail/lookup", json={"messageIds": ["other@x"], "conversationId": "conv-1"}).json()["filings"] == []
 
 
+def test_lookup_finds_a_letter_dragged_into_the_hub(env):
+    client, state, Viewer = env
+    folder = _emails_folder(client, "m1")
+    eml = (b"Message-ID: <Dropped-1@acme.com>\r\nFrom: Ivan <ivan@acme.com>\r\nSubject: Signed SPA\r\n"
+           b"Content-Type: text/plain\r\n\r\nSee attached\r\n")
+    doc = _file(client, "m1", folder, "Signed SPA.eml", eml)
+
+    found = client.post(f"{BASE}/mail/lookup", json={"messageIds": ["<dropped-1@acme.com>"]}).json()["filings"]
+    assert len(found) == 1
+    row = found[0]
+    assert row["documentId"] == doc["id"] and row["sameMessage"] is True and row["kind"] == "email"
+    assert row["filedBy"] == "Partner P" and row["matterName"] == "Acme v. Beta"
+
+    # A colleague without access still learns the letter is already in that matter.
+    state["viewer"] = Viewer(2, "Lawyer L", False, False, "Bearer y")
+    state["tt"] = set()
+    hidden = client.post(f"{BASE}/mail/lookup", json={"messageIds": ["dropped-1@acme.com"]}).json()["filings"]
+    assert [(r["matterName"], r["matterAccess"], r["documentId"]) for r in hidden] == [("Acme v. Beta", False, "")]
+
+
 def test_upload_without_mail_fields_records_nothing(env):
     client, _, _ = env
     folder = _emails_folder(client, "m1")
