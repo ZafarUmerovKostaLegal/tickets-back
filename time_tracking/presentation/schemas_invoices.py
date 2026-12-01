@@ -108,6 +108,14 @@ class InvoiceCreateBody(BaseModel):
         max_length=2000,
         description="Описание услуги на юридической странице счёта (при billedAmount, одна строка)",
     )
+    billed_includes_expenses: bool = Field(
+        False,
+        alias="billedIncludesExpenses",
+        description=(
+            "billedAmount уже включает расходы из expenseIds: они закрываются, "
+            "но не добавляются к сумме сверху (сводный счёт, доля плательщика)."
+        ),
+    )
     billed_service_lines: Optional[list[BilledServiceLineSpec]] = Field(
         None,
         alias="billedServiceLines",

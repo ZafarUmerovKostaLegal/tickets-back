@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -213,3 +214,50 @@ def test_build_billed_amount_document_overrides_adds_project_expenses():
     assert ovr["cover"]["totalFormatted"] == "USD 10,250.50"
     assert ovr["legal"]["extraExpensesAmount"] == "USD 250.50"
     assert ovr["legal"]["serviceLines"][0]["amountFormatted"] == "USD 10,000.00"
+
+
+def _override_run(includes_expenses: bool):
+    import asyncio
+
+    ensure_service_in_path("time_tracking")
+    from application.invoice_fx import FxRateBook
+    from application.invoice_service import _apply_billed_amount_override
+
+    lines = [
+        SimpleNamespace(line_kind="time", line_total=Decimal("700"), unit_amount=Decimal("700"), expense_request_id=None,
+                        source_amount=None, source_currency=None),
+        SimpleNamespace(line_kind="expense", line_total=Decimal("300"), unit_amount=Decimal("300"), expense_request_id="e1",
+                        source_amount=None, source_currency=None),
+    ]
+    inv = SimpleNamespace(id="inv1", line_items=lines, currency="USD", issue_date=None, document_overrides_json=None)
+    added: list = []
+
+    class Session:
+        async def flush(self):
+            return None
+
+        async def refresh(self, *_args, **_kwargs):
+            return None
+
+    repo = SimpleNamespace(add_line=added.append)
+    asyncio.run(_apply_billed_amount_override(
+        Session(), repo, inv, billed_amount=Decimal("333.33"), service_description="Share",
+        sort_order=10, fx_book=FxRateBook(), includes_expenses=includes_expenses,
+    ))
+    total = sum(Decimal(str(ln.line_total)) for ln in [*lines, *added])
+    return total, lines, json.loads(inv.document_overrides_json)
+
+
+def test_billed_amount_keeps_expenses_on_top_by_default():
+    total, lines, _ = _override_run(False)
+    assert total == Decimal("633.33")
+    assert lines[1].line_total == Decimal("300")
+
+
+def test_billed_amount_can_include_expenses_for_a_payer_share():
+    total, lines, overrides = _override_run(True)
+    assert total == Decimal("333.33")
+    assert lines[1].line_total == 0 and lines[1].expense_request_id == "e1"
+    assert lines[1].source_amount == Decimal("300.0000")
+    assert "333.33" in json.dumps(overrides)
+

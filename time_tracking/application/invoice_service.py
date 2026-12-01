@@ -519,15 +519,16 @@ async def _apply_billed_amount_override(
     sort_order: int,
     fx_book: FxRateBook | None = None,
     service_lines: list[tuple[str, Decimal]] | None = None,
+    includes_expenses: bool = False,
 ) -> int:
-    """Zero money on time lines; keep project expenses billed on top; add manual billed line(s);
-    set document overrides."""
+    """Zero money on time lines; keep project expenses billed on top (unless the billed sum already
+    includes them — then they are zeroed like time); add manual billed line(s); set document overrides."""
     await session.flush()
     await session.refresh(inv, ["line_items"])
     inv_ccy = (inv.currency or "USD").strip().upper()[:10] or "USD"
     expenses_amount = Decimal(0)
     for ln in list(inv.line_items or []):
-        if (ln.line_kind or "") == "expense" and ln.expense_request_id:
+        if (ln.line_kind or "") == "expense" and ln.expense_request_id and not includes_expenses:
             expenses_amount += _money4(Decimal(str(ln.line_total or 0)))
             continue
         worked = _money4(Decimal(str(ln.line_total or 0)))
@@ -696,6 +697,7 @@ async def create_invoice(
     billed_amount: Decimal | None = None,
     service_description: str | None = None,
     billed_service_lines: list[tuple[str, Decimal]] | None = None,
+    billed_includes_expenses: bool = False,
     defer_partner_confirmation: bool = False,
     extra_fixed_fee_amount: Decimal | None = None,
     extra_fixed_fee_description: str | None = None,
@@ -1072,6 +1074,7 @@ async def create_invoice(
             sort_order=sort_order,
             fx_book=fx_book,
             service_lines=billed_service_lines,
+            includes_expenses=billed_includes_expenses,
         )
 
     await session.flush()

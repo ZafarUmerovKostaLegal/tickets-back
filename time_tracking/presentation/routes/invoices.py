@@ -308,6 +308,7 @@ async def create_invoice_route(
         partner_confirmation_request_id=body.partner_confirmation_request_id,
         billed_amount=body.billed_amount,
         service_description=body.service_description,
+        billed_includes_expenses=bool(body.billed_includes_expenses),
         billed_service_lines=(
             [(ln.description, ln.amount) for ln in body.billed_service_lines]
             if body.billed_service_lines

@@ -109,7 +109,7 @@ async def notify_assignee(
     title: str,
     project: str,
     due_on: str | None,
-    kind: str,ё
+    kind: str,
 ) -> None:
     if assignee_user_id <= 0 or int(actor.get("id") or 0) == assignee_user_id:
         return
