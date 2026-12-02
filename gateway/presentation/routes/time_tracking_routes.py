@@ -464,6 +464,21 @@ async def proxy_list_teams(
     return await _tt_json("GET", f"/teams{qs}")
 
 
+@router.get("/teams/mine")
+async def proxy_my_teams(_: dict = Depends(get_current_user)):
+    """Teams the viewer leads or belongs to — open to every employee (Legal Hub)."""
+    return await _tt_json("GET", "/teams/mine")
+
+
+@router.get("/teams/mine/daily")
+async def proxy_my_teams_daily(
+    day: date = Query(..., alias="date"),
+    _: dict = Depends(get_current_user),
+):
+    """Teammates' time entries for one day (Legal Hub daily statistics)."""
+    return await _tt_json("GET", "/teams/mine/daily", timeout=20.0, params={"date": day.isoformat()})
+
+
 @router.post("/teams", status_code=201)
 async def proxy_create_team(
     body: TimeTrackingTeamCreateBody,
