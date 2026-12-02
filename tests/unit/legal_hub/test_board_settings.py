@@ -25,6 +25,10 @@ def test_board_settings_normalize_columns_folders_and_filters():
     assert columns["collapsed"] == ["court"]
     assert "todo" in columns["order"]
 
+    saved_before_hold = ["todo", "progress", "waitClient", "waitGov", "associate", "partner", "changes", "done"]
+    upgraded = normalize_columns({"order": saved_before_hold})["order"]
+    assert upgraded == ["todo", "progress", "waitClient", "waitGov", "hold", "associate", "partner", "changes", "done"]
+
     folders = normalize_folders({
         "hideLocked": True,
         "folders": [

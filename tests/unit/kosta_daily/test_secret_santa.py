@@ -73,9 +73,12 @@ def test_draw_is_one_cycle_without_self_gifts():
 
 def test_game_flow_keeps_pairs_secret(santa):
     people = [{"userId": uid, "name": name} for uid, name in [(10, "Anna"), (11, "Nail"), (12, "Zafar"), (13, "Iroda")]]
-    # Pilot: everyone except zumerov is turned away, including admins.
-    for path, method in (("", "GET"), ("/reveal", "POST"), ("/admin", "GET"), ("/admin/draw", "POST")):
-        assert santa.as_user(10, "Администратор", "anna@kostalegal.com").call(method, f"/secret-santa{path}").status_code == 404
+    # Open to everyone; only admins and the organizer manage the game.
+    employee = santa.as_user(20, "Сотрудник", "ivan@kostalegal.com")
+    assert employee.call("GET", "/secret-santa").json()["isAdmin"] is False
+    for path, method in (("/admin", "GET"), ("/admin/draw", "POST"), ("/admin/reset", "POST")):
+        assert employee.call(method, f"/secret-santa{path}").status_code == 403
+    assert santa.as_user(10, "Администратор", "anna@kostalegal.com").call("GET", "/secret-santa").json()["isAdmin"] is True
     santa.as_user(1, "Администратор")
     saved = santa.call("PUT", "/secret-santa/admin", json={"budget": "300 000 сум", "exchangeOn": "2026-12-25", "participants": people}).json()
     assert [p["name"] for p in saved["participants"]] == ["Anna", "Iroda", "Nail", "Zafar"]

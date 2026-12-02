@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.secret_santa import MIN_PARTICIPANTS, draw_pairs, is_santa_admin, santa_allowed
+from application.secret_santa import MIN_PARTICIPANTS, draw_pairs, is_santa_admin, is_santa_organizer
 from infrastructure.database import get_session
 from infrastructure.models import SecretSantaGameModel, SecretSantaParticipantModel
 from presentation.dependencies import CurrentEmployee, get_current_employee
@@ -16,14 +16,8 @@ from presentation.dependencies import CurrentEmployee, get_current_employee
 router = APIRouter(prefix="/secret-santa", tags=["secret-santa"])
 
 
-async def _pilot_employee(employee: Annotated[CurrentEmployee, Depends(get_current_employee)]) -> CurrentEmployee:
-    if not santa_allowed(employee.email):
-        raise HTTPException(status_code=404, detail="Not found")
-    return employee
-
-
 Session = Annotated[AsyncSession, Depends(get_session)]
-Employee = Annotated[CurrentEmployee, Depends(_pilot_employee)]
+Employee = Annotated[CurrentEmployee, Depends(get_current_employee)]
 
 
 class ParticipantIn(BaseModel):
@@ -65,15 +59,19 @@ def _game_out(game: SecretSantaGameModel | None) -> dict | None:
     return {"title": game.title, "budget": game.budget, "exchangeOn": game.exchange_on or None, "status": game.status}
 
 
+def _can_manage(employee: CurrentEmployee) -> bool:
+    return is_santa_admin(employee.role) or is_santa_organizer(employee.email)
+
+
 def _require_admin(employee: CurrentEmployee) -> None:
-    if not (is_santa_admin(employee.role) or santa_allowed(employee.email)):
+    if not _can_manage(employee):
         raise HTTPException(status_code=403, detail="Управлять игрой может только администратор")
 
 
 @router.get("")
 async def my_santa(session: Session, employee: Employee) -> dict:
     game = await _current_game(session)
-    out: dict = {"game": _game_out(game), "isAdmin": is_santa_admin(employee.role) or santa_allowed(employee.email), "participant": False, "revealed": False, "receiver": None, "participantCount": 0}
+    out: dict = {"game": _game_out(game), "isAdmin": _can_manage(employee), "participant": False, "revealed": False, "receiver": None, "participantCount": 0}
     if game is None:
         return out
     people = await _participants(session, game.id)

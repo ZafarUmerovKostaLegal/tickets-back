@@ -7,6 +7,7 @@ BUILTIN_COLUMNS = (
     "progress",
     "waitClient",
     "waitGov",
+    "hold",
     "associate",
     "partner",
     "changes",
@@ -59,7 +60,12 @@ def normalize_columns(raw: object) -> dict:
         column_id = _clean_id(item)
         if column_id in known and column_id not in order:
             order.append(column_id)
-    for column_id in [*BUILTIN_COLUMNS, *(column["id"] for column in custom)]:
+    for index, column_id in enumerate(BUILTIN_COLUMNS):
+        if column_id in order:
+            continue
+        before = next((prev for prev in reversed(BUILTIN_COLUMNS[:index]) if prev in order), None)
+        order.insert(order.index(before) + 1 if before else len(order), column_id)
+    for column_id in (column["id"] for column in custom):
         if column_id not in order:
             order.append(column_id)
     collapsed: list[str] = []
