@@ -805,6 +805,20 @@ async def list_users(user: dict = Depends(require_view_time_tracking_user_direct
     return [me] if isinstance(me, dict) else []
 
 
+@router.get("/users/{auth_user_id:int}")
+async def get_user(auth_user_id: int, user: dict = Depends(require_view_time_tracking_user_directory)):
+    """One time-tracking user (also staff without a portal account): same visibility as the user list."""
+    role = (user.get("role") or "").strip()
+    mid = _current_auth_user_id(user)
+    if role in _VIEW_ROLES_TIME_ENTRIES or auth_user_id == mid:
+        return await _tt_json("GET", f"/users/{auth_user_id}")
+    if await _fetch_time_tracking_user_role(mid) == "manager":
+        scope = await _tt_json("GET", f"/users/managed-scope/{mid}")
+        if isinstance(scope, list) and any(isinstance(row, dict) and row.get("id") == auth_user_id for row in scope):
+            return await _tt_json("GET", f"/users/{auth_user_id}")
+    raise HTTPException(status_code=403, detail="Нет доступа к этому пользователю учёта времени")
+
+
 @router.post("/users")
 async def upsert_user(
     body: UserUpsertBody,
