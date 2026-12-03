@@ -124,6 +124,10 @@ class LeaveRequest(Base):
     final_decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     final_decided_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Filed on behalf of an employee without a portal account (technical staff) by a schedule manager.
+    filed_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    filed_by_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
     pdf_storage_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
     pdf_doc_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", default=0)
     email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

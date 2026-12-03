@@ -30,6 +30,7 @@ from infrastructure.models import (
     MatterWorkspaceModel,
     SettingModel,
 )
+from infrastructure import mirror
 from infrastructure.tt_directory import Directory, DirectoryUnavailable, Matter, load_directory, my_project_ids
 from presentation.deps import Viewer
 
@@ -54,9 +55,11 @@ def doc_number(n: int) -> str:
 
 async def directory(viewer: Viewer, *, force: bool = False) -> Directory:
     try:
-        return await load_directory(viewer.authorization, force=force)
+        loaded = await load_directory(viewer.authorization, force=force)
     except DirectoryUnavailable as exc:
         raise HTTPException(status_code=503, detail="Сервис учёта времени недоступен (клиенты и matters)") from exc
+    mirror.note_directory(loaded)
+    return loaded
 
 
 def matter_closed(dirx: Directory, matter: Matter) -> bool:

@@ -1,0 +1,125 @@
+import asyncio
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+
+import presentation.routes.leave_requests as routes
+from infrastructure.auth_lookup import AuthUser
+from infrastructure.database import get_session
+from infrastructure.models import AbsenceDay, ScheduleEmployee
+from infrastructure.orm_base import Base
+
+OFFICE = AuthUser(id=5, email="om@kostalegal.com", display_name="Office Manager", picture=None, role="Офис-менеджер", position=None, is_archived=False)
+LAWYER = AuthUser(id=11, email="anna@kostalegal.com", display_name="Anna", picture=None, role="Сотрудник", position="Associate", is_archived=False)
+PARTNER = AuthUser(id=7, email="p@kostalegal.com", display_name="Partner P", picture=None, role="Партнёр", position=None, is_archived=False)
+DRIVER = 2_000_000_015  # time-tracking user created by hand: no portal account
+
+
+@pytest.fixture()
+def api(monkeypatch):
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    loop = asyncio.new_event_loop()
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with factory() as s:
+            s.add(ScheduleEmployee(year=2026, auth_user_id=DRIVER, full_name="Rustam Driver", email=None))
+            await s.commit()
+
+    loop.run_until_complete(setup())
+    current = {"user": OFFICE}
+
+    async def session():
+        async with factory() as s:
+            yield s
+
+    async def partner_lookup(_uid, _auth):
+        return PARTNER
+
+    async def no_pdf(_session, _req):
+        return b"%PDF"
+
+    async def no_mail(*_args, **_kwargs):
+        return False
+
+    monkeypatch.setattr(routes, "get_user_public", partner_lookup)
+    monkeypatch.setattr(routes, "render_and_attach_pdf", no_pdf)
+    monkeypatch.setattr(routes, "send_leave_request_to_partner", no_mail)
+    app = FastAPI()
+    app.include_router(routes.router, prefix="/api")
+    app.dependency_overrides[get_session] = session
+    app.dependency_overrides[routes.get_current_employee] = lambda: current["user"]
+
+    def call(method, path, user, **kwargs):
+        current["user"] = user
+
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+                return await client.request(method, f"/api{path}", headers={"Authorization": "Bearer x"}, **kwargs)
+        return loop.run_until_complete(run())
+
+    yield call, factory, loop
+    loop.run_until_complete(engine.dispose())
+    loop.close()
+
+
+def _body(**extra):
+    return {"kind": "day_off", "dateFrom": "2026-07-01", "dateTo": "2026-07-02", "partnerUserId": PARTNER.id, **extra}
+
+
+def test_schedule_manager_files_a_request_for_staff_without_an_account(api):
+    call, factory, loop = api
+
+    created = call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=DRIVER))
+    assert created.status_code == 201, created.text
+    req = created.json()
+    assert req["employeeUserId"] == DRIVER and req["employeeFullName"] == "Rustam Driver"
+    assert req["filedByUserId"] == OFFICE.id and req["filedByName"] == "Office Manager"
+    assert req["status"] == "pending"
+
+    mine = call("GET", "/leave-requests?scope=mine", OFFICE).json()["items"]
+    assert [r["id"] for r in mine] == [req["id"]]
+    assert call("GET", "/leave-requests?scope=mine", LAWYER).json()["items"] == []
+
+    # A lawyer may not file for others, and nobody files for a colleague who has an account.
+    assert call("POST", "/leave-requests", LAWYER, json=_body(employeeUserId=DRIVER)).status_code == 403
+    assert call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=LAWYER.id)).status_code == 400
+    unknown = call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=DRIVER + 1))
+    assert unknown.status_code == 404
+    named = call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=DRIVER + 1, employeeFullName="Guard G"))
+    assert named.status_code == 201 and named.json()["employeeFullName"] == "Guard G"
+
+    # Only the filer (or another schedule manager) can withdraw it — the employee cannot log in.
+    assert call("POST", f"/leave-requests/{req['id']}/withdraw", LAWYER, json={}).status_code == 403
+    withdrawn = call("POST", f"/leave-requests/{req['id']}/withdraw", OFFICE, json={})
+    assert withdrawn.status_code == 200 and withdrawn.json()["status"] == "cancelled"
+    assert call("DELETE", f"/leave-requests/{req['id']}", OFFICE).status_code == 204
+
+
+def test_approved_request_lands_in_the_staff_member_schedule_row(api):
+    call, factory, loop = api
+    from application.leave_request_service import apply_final_decision, apply_partner_decision
+    from infrastructure.models import LeaveRequest
+    from sqlalchemy import select
+
+    req_id = call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=DRIVER)).json()["id"]
+
+    async def approve():
+        async with factory() as s:
+            req = await s.get(LeaveRequest, req_id)
+            await apply_partner_decision(s, req, decided_by_user_id=PARTNER.id, approve=True, decision_reason=None)
+            await apply_final_decision(s, req, decided_by_user_id=3, approve=True, decision_reason=None)
+            await s.commit()
+            rows = (await s.execute(select(ScheduleEmployee).where(ScheduleEmployee.auth_user_id == DRIVER))).scalars().all()
+            days = (await s.execute(select(AbsenceDay).where(AbsenceDay.leave_request_id == req_id))).scalars().all()
+            return rows, days
+
+    rows, days = loop.run_until_complete(approve())
+    assert len(rows) == 1 and rows[0].full_name == "Rustam Driver"  # the existing row, not a duplicate
+    assert sorted(d.absence_on.isoformat() for d in days) == ["2026-07-01", "2026-07-02"]
+    assert all(d.employee_id == rows[0].id for d in days)

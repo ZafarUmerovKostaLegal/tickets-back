@@ -16,6 +16,8 @@ from application.kind_legend import (
     REQUESTABLE_KIND_CODES,
 )
 from backend_common.media_path import safe_media_path
+from backend_common.rbac_ui_permissions import VACATION_MANAGE_SCHEDULE, role_in_set
+from backend_common.tt_position_access import position_has_tt_full_ops_no_reports
 from application.leave_request_service import (
     apply_final_decision,
     apply_partner_decision,
@@ -44,6 +46,7 @@ from infrastructure.models import (
     LEAVE_STATUS_PENDING,
     LEAVE_STATUS_PENDING_FINAL,
     LeaveRequest,
+    ScheduleEmployee,
 )
 
 router = APIRouter(tags=["leave-requests"])
@@ -56,6 +59,27 @@ async def get_current_employee(
     if not authorization or not authorization.strip():
         raise HTTPException(status_code=401, detail="Authorization required")
     return await get_me(authorization.strip())
+
+
+# Time-tracking users created by hand (technical staff without a portal account) get ids from this floor.
+MANUAL_USER_ID_FLOOR = 2_000_000_000
+
+
+def _is_without_account(user_id: int) -> bool:
+    return int(user_id) >= MANUAL_USER_ID_FLOOR
+
+
+def _manages_schedule(user: AuthUser) -> bool:
+    return role_in_set((user.role or "").strip(), VACATION_MANAGE_SCHEDULE) or position_has_tt_full_ops_no_reports(user.position)
+
+
+def _can_act_for(req: LeaveRequest, user: AuthUser) -> bool:
+    """The employee themself, or — for a request filed on behalf of someone without an account — its filer or a schedule manager."""
+    if req.employee_user_id == user.id:
+        return True
+    if req.filed_by_user_id is None:
+        return False
+    return req.filed_by_user_id == user.id or _manages_schedule(user)
 
 
 def _is_partner(user: AuthUser) -> bool:
@@ -112,6 +136,8 @@ class LeaveRequestOut(BaseModel):
     managing_partner_full_name: str | None = Field(None, alias="managingPartnerFullName")
     managing_partner_email: str | None = Field(None, alias="managingPartnerEmail")
     pdf_url: str | None = Field(None, alias="pdfUrl")
+    filed_by_user_id: int | None = Field(None, alias="filedByUserId")
+    filed_by_name: str | None = Field(None, alias="filedByName")
     created_at: datetime = Field(..., alias="createdAt")
     updated_at: datetime | None = Field(None, alias="updatedAt")
 
@@ -152,6 +178,9 @@ class CreateLeaveRequestBody(BaseModel):
     date_to: date = Field(..., alias="dateTo")
     partner_user_id: int = Field(..., alias="partnerUserId")
     reason: str | None = Field(None, max_length=4000)
+    employee_user_id: int | None = Field(None, alias="employeeUserId", description="Сотрудник без учётки, за которого подаётся заявка")
+    employee_full_name: str | None = Field(None, alias="employeeFullName", max_length=500)
+    employee_position: str | None = Field(None, alias="employeePosition", max_length=300)
 
     @model_validator(mode="after")
     def _check(self):
@@ -201,8 +230,33 @@ def _to_out(req: LeaveRequest) -> LeaveRequestOut:
         managing_partner_full_name=(settings.managing_partner_name or "").strip() or None,
         managing_partner_email=(settings.managing_partner_email or "").strip() or None,
         pdf_url=pdf_url,
+        filed_by_user_id=req.filed_by_user_id,
+        filed_by_name=req.filed_by_name,
         created_at=req.created_at,
         updated_at=req.updated_at,
+    )
+
+
+async def _account_less_employee(session: AsyncSession, body: CreateLeaveRequestBody) -> AuthUser:
+    """The employee a request is filed for: their name comes from the schedule (latest year) or the form."""
+    uid = int(body.employee_user_id or 0)
+    row = (await session.execute(
+        select(ScheduleEmployee)
+        .where(ScheduleEmployee.auth_user_id == uid)
+        .order_by(ScheduleEmployee.year.desc())
+        .limit(1)
+    )).scalar_one_or_none()
+    name = ((row.full_name if row else "") or (body.employee_full_name or "")).strip()
+    if not name:
+        raise HTTPException(status_code=404, detail="Сотрудник не найден в графике — укажите ФИО")
+    return AuthUser(
+        id=uid,
+        email=(row.email if row and row.email else ""),
+        display_name=name[:500],
+        picture=None,
+        role="Сотрудник",
+        position=(body.employee_position or "").strip()[:300] or None,
+        is_archived=False,
     )
 
 
@@ -275,16 +329,27 @@ async def post_leave_request(
         raise HTTPException(status_code=404, detail="Партнёр не найден")
     if not _is_partner(partner):
         raise HTTPException(status_code=400, detail="Выбранный пользователь не является партнёром")
+    subject = employee
+    on_behalf = body.employee_user_id is not None and body.employee_user_id != employee.id
+    if on_behalf:
+        if not _manages_schedule(employee):
+            raise HTTPException(status_code=403, detail="Подавать заявки за других могут администраторы, партнёры и офис-менеджеры")
+        if not _is_without_account(body.employee_user_id):
+            raise HTTPException(status_code=400, detail="Сотрудник с учётной записью подаёт заявку сам")
+        subject = await _account_less_employee(session, body)
     try:
         req = await create_leave_request(
             session,
-            employee=employee,
+            employee=subject,
             partner=partner,
             kind_code=KIND_BY_KEY[body.kind],
             date_from=body.date_from,
             date_to=body.date_to,
             reason=body.reason,
         )
+        if on_behalf:
+            req.filed_by_user_id = employee.id
+            req.filed_by_name = (employee.display_name or employee.email or f"User #{employee.id}").strip()[:500]
         pdf_bytes = await render_and_attach_pdf(session, req)
         await session.commit()
     except ValueError as exc:
@@ -318,7 +383,7 @@ async def list_leave_requests(
     q = select(LeaveRequest)
     managing = _is_managing_partner(employee)
     if scope == "mine":
-        q = q.where(LeaveRequest.employee_user_id == employee.id)
+        q = q.where(or_(LeaveRequest.employee_user_id == employee.id, LeaveRequest.filed_by_user_id == employee.id))
     elif scope == "to_decide":
         if not _is_partner(employee) and not managing:
             raise HTTPException(status_code=403, detail="Только партнёры могут видеть заявки на согласование")
@@ -337,6 +402,7 @@ async def list_leave_requests(
                 or_(
                     LeaveRequest.employee_user_id == employee.id,
                     LeaveRequest.partner_user_id == employee.id,
+                    LeaveRequest.filed_by_user_id == employee.id,
                 )
             )
     if status != "any":
@@ -625,7 +691,7 @@ async def withdraw_request(
 ):
     """Отзыв заявки автором, пока она не прошла обе ступени согласования."""
     req = await _load_request(session, request_id)
-    if req.employee_user_id != employee.id:
+    if not _can_act_for(req, employee):
         raise HTTPException(status_code=403, detail="Отозвать можно только свою заявку")
     if req.status not in (LEAVE_STATUS_PENDING, LEAVE_STATUS_PENDING_FINAL):
         raise HTTPException(
@@ -657,7 +723,7 @@ async def cancel_approved_request(
 ):
     """Отмена уже согласованного отсутствия: дни убираются из графика."""
     req = await _load_request(session, request_id)
-    if req.employee_user_id != employee.id:
+    if not _can_act_for(req, employee):
         raise HTTPException(status_code=403, detail="Отменить можно только свою заявку")
     if req.status in (LEAVE_STATUS_PENDING, LEAVE_STATUS_PENDING_FINAL):
         raise HTTPException(
@@ -693,7 +759,7 @@ async def delete_request(
     """
     req = await _load_request(session, request_id)
     partner = _is_partner(employee) or _is_managing_partner(employee)
-    if req.employee_user_id != employee.id and not partner:
+    if not _can_act_for(req, employee) and not partner:
         raise HTTPException(status_code=403, detail="Удалить можно только свою заявку")
     if not partner and req.status not in (LEAVE_STATUS_CANCELLED, LEAVE_STATUS_DECLINED):
         raise HTTPException(

@@ -15,6 +15,7 @@ from presentation.routes.library import router as library_router
 from presentation.routes.duplicates import router as duplicates_router
 from presentation.routes.mail import router as mail_router
 from presentation.routes.mail_rules import router as mail_rules_router
+from infrastructure import mirror
 from presentation.autofile import start_autofile_loop, stop_autofile_loop
 from presentation.routes.matters import router as matters_router
 from presentation.routes.document_access import router as document_access_router
@@ -58,7 +59,9 @@ async def lifespan(_: FastAPI):
     async with async_session_factory() as session:
         await purge_stale_uploads(session)
     start_autofile_loop()
+    mirror.start(async_session_factory)
     yield
+    await mirror.stop()
     await stop_autofile_loop()
 
 

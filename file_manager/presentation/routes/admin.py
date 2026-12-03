@@ -10,7 +10,8 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.access import ACL_LEVELS, REQUEST_LEVELS, has_level, is_partner, normalize_template
-from infrastructure.database import get_session
+from infrastructure import mirror
+from infrastructure.database import async_session_factory, get_session
 from infrastructure.models import (
     AccessRequestModel,
     AclModel,
@@ -505,6 +506,12 @@ async def monitoring_stats(
     pending = int(await session.scalar(
         select(func.count(AccessRequestModel.id)).where(AccessRequestModel.status == "pending")
     ) or 0)
+    # What the store really takes on disk: each blob once, plus legacy versions kept inside the database.
+    distinct_blobs = select(VersionModel.blob_sha, func.max(VersionModel.size_bytes).label("size"))         .where(VersionModel.blob_sha.is_not(None)).group_by(VersionModel.blob_sha).subquery()
+    unique_bytes = int(await session.scalar(select(func.coalesce(func.sum(distinct_blobs.c.size), 0))) or 0)
+    unique_bytes += int(await session.scalar(
+        select(func.coalesce(func.sum(VersionModel.size_bytes), 0)).where(VersionModel.blob_sha.is_(None))
+    ) or 0)
 
     async def count_action(actions: tuple[str, ...], since) -> int:
         return int(await session.scalar(
@@ -553,7 +560,18 @@ async def monitoring_stats(
         "activeMatters": [{"matterId": mid, "name": name, "events": int(n)} for mid, name, n in matters],
         "topDownloaders": [{"userId": uid, "name": name, "downloads": int(n)} for uid, name, n in downloads],
         "recentDenied": [_audit_out(row) for row in denied],
+        "uniqueBytes": unique_bytes,
+        "disk": await asyncio.to_thread(mirror.disk_usage),
+        "tree": mirror.status(),
     }
+
+
+@router.post("/stats/tree/rebuild")
+async def rebuild_tree(viewer: Viewer = Depends(get_viewer)):
+    """Rebuild the readable Client / Matter tree on the server from the database."""
+    await require_manager(viewer)
+    result = await mirror.sync_all(async_session_factory)
+    return {**result, "tree": mirror.status()}
 
 
 @router.get("/settings/template")

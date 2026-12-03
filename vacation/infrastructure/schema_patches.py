@@ -56,8 +56,18 @@ async def apply_schedule_roster_hidden(conn: AsyncConnection) -> None:
     ))
 
 
+async def apply_leave_request_filed_by(conn: AsyncConnection) -> None:
+    for sql in (
+        "ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS filed_by_user_id INTEGER",
+        "ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS filed_by_name VARCHAR(500)",
+        "CREATE INDEX IF NOT EXISTS ix_leave_requests_filed_by_user_id ON leave_requests (filed_by_user_id)",
+    ):
+        await conn.execute(text(sql))
+
+
 REGISTERED_VACATION_SCHEMA_PATCHES: list[tuple[str, PatchFn]] = [
     ("vacation_auth_user_and_absence_fks", apply_vacation_auth_user_and_absence_fks),
     ("vacation_leave_request_final_decision", apply_leave_request_final_decision),
     ("vacation_schedule_roster_hidden", apply_schedule_roster_hidden),
+    ("leave_request_filed_by", apply_leave_request_filed_by),
 ]
