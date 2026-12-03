@@ -386,7 +386,7 @@ class ManualTimeTrackingUserCreateBody(BaseModel):
     display_name: str = Field(..., min_length=1, max_length=255, alias="displayName")
     email: Optional[str] = Field(None, max_length=255)
     position: Optional[str] = Field(None, max_length=256)
-    is_archived: bool = Field(True, alias="isArchived")
+    is_archived: bool = Field(False, alias="isArchived")
     weekly_capacity_hours: Optional[Decimal] = Field(None, alias="weeklyCapacityHours")
 
 

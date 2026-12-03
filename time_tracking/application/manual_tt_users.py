@@ -44,7 +44,7 @@ async def create_manual_tt_user(
     display_name: str,
     email: str | None = None,
     position: str | None = None,
-    is_archived: bool = True,
+    is_archived: bool = False,
     weekly_capacity_hours: Decimal | None = None,
 ) -> TimeTrackingUserModel:
     from infrastructure.models import TimeTrackingUserModel

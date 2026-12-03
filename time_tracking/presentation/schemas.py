@@ -61,7 +61,7 @@ class ManualTimeTrackingUserCreateBody(BaseModel):
         description="Необязательно; иначе служебный email manual.*@manual.kostalegal.local",
     )
     position: Optional[str] = Field(None, max_length=256)
-    is_archived: bool = Field(True, alias="isArchived")
+    is_archived: bool = Field(False, alias="isArchived")
     weekly_capacity_hours: Optional[Decimal] = Field(
         None,
         gt=0,
