@@ -20,7 +20,6 @@ _SCAN_DIRS = (
     "correspondence",
     "notifications",
     "inventory",
-    "chat",
     "attendance",
     "vacation",
     "todos",

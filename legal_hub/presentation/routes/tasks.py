@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from collections import Counter
 from datetime import date, datetime, timezone
-from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
+
+from backend_common.media_response import stored_file_headers
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -244,26 +244,6 @@ async def task_summary(
         "review": len(_visible(rows, uid, "review")),
         "team": team,
     }
-
-
-@router.get("/team")
-async def team_workload(
-    session: AsyncSession = Depends(get_session),
-    user: dict = Depends(require_user),
-):
-    rows = await scoped_tasks(session, await scope_or_503(session, user))
-    grouped: dict[int, Counter[str]] = {}
-    for row in rows:
-        grouped.setdefault(row.assignee_user_id, Counter())[row.status] += 1
-    items = [
-        {
-            "userId": user_id,
-            "taskCount": sum(counts.values()),
-            "byStatus": dict(counts),
-        }
-        for user_id, counts in sorted(grouped.items(), key=lambda item: (-sum(item[1].values()), item[0]))
-    ]
-    return {"items": items}
 
 
 @router.get("/tasks")
@@ -749,11 +729,8 @@ async def download_file(
     item = await session.get(LegalHubTaskFileModel, file_id)
     if item is None or item.task_id != task_id:
         raise HTTPException(status_code=404, detail="Файл не найден")
-    return Response(
-        content=item.content,
-        media_type=item.content_type or "application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(item.name)}"},
-    )
+    media, headers = stored_file_headers(item.name, item.content_type, inline=False)
+    return Response(content=item.content, media_type=media, headers=headers)
 
 
 @router.delete("/tasks/{task_id}/files/{file_id}")

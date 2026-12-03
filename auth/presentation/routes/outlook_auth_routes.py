@@ -25,7 +25,7 @@ from presentation.http_auth import access_token_from_request
 from application.use_cases import AzureLoginUseCase
 from domain.roles import Role
 from presentation.routes.auth_routes import _apply_session_cookie, _claims_to_user_and_token, _remember_device, get_login_use_case
-from presentation.schemas import OutlookExchangeBody, OutlookRefreshBody, OutlookTokenResponse, TokenResponse, UserResponse
+from presentation.schemas import OutlookExchangeBody, OutlookTokenResponse, TokenResponse, UserResponse
 from backend_common.rbac_ui_permissions import build_ui_permissions
 
 router = APIRouter(prefix="/auth/outlook", tags=["auth-outlook"])
@@ -170,24 +170,6 @@ async def office_sso(
     await session.commit()
     _apply_session_cookie(response, hub_token)
     return TokenResponse(access_token=hub_token)
-
-
-@router.post("/refresh", response_model=OutlookTokenResponse)
-async def outlook_refresh(
-    body: OutlookRefreshBody,
-    session: AsyncSession = Depends(get_session),
-    tokens: OutlookTokenService = Depends(get_outlook_tokens),
-    x_outlook_device_id: Optional[str] = Header(None, alias=DEVICE_HEADER),
-):
-    device = (x_outlook_device_id or body.device_id or "").strip()
-    if device != body.device_id.strip():
-        raise HTTPException(status_code=401, detail="device mismatch")
-    try:
-        pair = await tokens.refresh(body.refresh_token, device_id=device)
-    except PermissionError as exc:
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
-    await session.commit()
-    return _pair_response(pair)
 
 
 @router.post("/logout", status_code=204)

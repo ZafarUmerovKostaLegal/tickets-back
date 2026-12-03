@@ -120,7 +120,25 @@ def _poke() -> None:
 
 
 def status() -> dict:
-    return {**_status, "pending": len(_dirty), "root": str(root())}
+    return {**_status, "pending": len(_dirty), "root": str(root()), "encrypted": blobs.store.encrypting()}
+
+
+def clear_tree() -> int:
+    """Remove the whole readable tree. It only holds links to the blobs (or copies made from them), so nothing is
+    lost: with encryption on its plain-text links would keep unencrypted copies of every file on disk."""
+    removed = 0
+    base = root()
+    for child in base.iterdir():
+        if child.is_dir():
+            _remove_tree(child)
+        else:
+            try:
+                child.chmod(stat.S_IWUSR | stat.S_IRUSR)
+            except OSError:
+                pass
+            child.unlink(missing_ok=True)
+        removed += 1
+    return removed
 
 
 # ---------- change tracking (no route has to remember to call the mirror) ----------
@@ -351,6 +369,8 @@ def _write_readme(base: Path) -> None:
 
 
 async def sync_matter(session: AsyncSession, matter_id: str) -> dict:
+    if blobs.store.encrypting():
+        return {"files": 0, "disabled": "encrypted"}
     workspace = await session.get(MatterWorkspaceModel, matter_id)
     client_id = workspace.client_id if workspace else ""
     if not client_id:
@@ -368,6 +388,8 @@ async def all_matter_ids(session: AsyncSession) -> set[str]:
 
 
 async def sync_all(session_factory) -> dict:
+    if blobs.store.encrypting():
+        return {"matters": 0, "files": 0, "disabled": "encrypted"}
     async with session_factory() as session:
         ids = await all_matter_ids(session)
     done = files = 0
@@ -432,6 +454,10 @@ async def _loop(session_factory) -> None:
 
 def start(session_factory) -> None:
     global _task, _wake
+    if blobs.store.encrypting():
+        _log.warning("file tree mirror is off: files are stored encrypted (BLOB_ENCRYPTION_KEY); clearing the old tree")
+        _task = asyncio.create_task(asyncio.to_thread(clear_tree), name="file-tree-mirror-clear")
+        return
     if not get_settings().mirror_enabled:
         _log.info("file tree mirror is off (FILE_MANAGER_MIRROR_ENABLED)")
         return

@@ -7,11 +7,13 @@ import json
 import time
 
 from datetime import timedelta
-from urllib.parse import quote
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response
+
+from backend_common.blob_response import blob_response
+from backend_common.media_response import stored_file_headers
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -110,6 +112,7 @@ async def get_document(
 @router.get("/documents/{document_id}/content")
 async def document_content(
     document_id: str,
+    request: Request,
     version: int | None = Query(default=None, ge=1),
     inline: bool = Query(default=False),
     session: AsyncSession = Depends(get_session),
@@ -139,18 +142,7 @@ async def document_content(
         audit(session, viewer, "download", matter=matter, kind="document", target_id=doc.id,
               target_name=doc.name, detail=f"v{wanted}")
         await session.commit()
-    disposition = "inline" if inline else "attachment"
-    headers = {
-        "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(doc.name)}",
-        "Cache-Control": "private, no-store",
-    }
-    if row.blob_sha:
-        # Streamed from disk with Range support (resumable downloads, video seeking) — never loaded into memory.
-        path = blobs.blob_path(row.blob_sha)
-        if not path.is_file():
-            raise HTTPException(status_code=404, detail="Файл не найден в хранилище")
-        return FileResponse(path, media_type=row.content_type or "application/octet-stream", headers=headers)
-    return Response(content=row.content, media_type=row.content_type or "application/octet-stream", headers=headers)
+    return _version_response(doc, row, inline=inline, request=request)
 
 
 LINK_TTL_SECONDS = 300
@@ -210,7 +202,7 @@ async def document_link(
 
 
 @router.get("/dl/{token}")
-async def signed_download(token: str, session: AsyncSession = Depends(get_session)):
+async def signed_download(token: str, request: Request, session: AsyncSession = Depends(get_session)):
     payload = _unsign(token)
     doc = await live_document(session, str(payload.get("d", "")))
     row = await session.scalar(
@@ -221,17 +213,15 @@ async def signed_download(token: str, session: AsyncSession = Depends(get_sessio
     if payload.get("e") is not None:
         from presentation.routes.preview import entry_response, opener
         return await entry_response(opener(row), int(payload["e"]), inline=bool(payload.get("i")))
-    disposition = "inline" if payload.get("i") else "attachment"
-    headers = {
-        "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(doc.name)}",
-        "Cache-Control": "private, no-store",
-    }
+    return _version_response(doc, row, inline=bool(payload.get("i")), request=request)
+
+
+def _version_response(doc: DocumentModel, row: VersionModel, *, inline: bool, request: Request) -> Response:
+    media, headers = stored_file_headers(doc.name, row.content_type, inline=inline)
     if row.blob_sha:
-        path = blobs.blob_path(row.blob_sha)
-        if not path.is_file():
-            raise HTTPException(status_code=404, detail="Файл не найден в хранилище")
-        return FileResponse(path, media_type=row.content_type or "application/octet-stream", headers=headers)
-    return Response(content=row.content, media_type=row.content_type or "application/octet-stream", headers=headers)
+        # Streamed from disk with Range support (resumable downloads, video seeking) — never loaded into memory.
+        return blob_response(blobs.store, row.blob_sha, media_type=media, headers=headers, request=request)
+    return Response(content=row.content, media_type=media, headers=headers)
 
 
 @router.patch("/documents/{document_id}")

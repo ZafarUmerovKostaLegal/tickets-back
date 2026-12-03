@@ -71,6 +71,36 @@ def test_draw_is_one_cycle_without_self_gifts():
         assert len(seen) == 5
 
 
+def test_late_players_join_the_cycle_without_touching_revealed_pairs():
+    ensure_service_in_path("kosta_daily")
+    from application.secret_santa import add_late_players
+
+    base = {1: 2, 2: 3, 3: 4, 4: 1}
+    for _ in range(50):
+        pairs = add_late_players(base, {1, 3}, [7, 8])
+        assert pairs[1] == 2 and pairs[3] == 4
+        seen, cur = set(), 1
+        while cur not in seen:
+            seen.add(cur)
+            cur = pairs[cur]
+        assert seen == {1, 2, 3, 4, 7, 8} and sorted(pairs.values()) == [1, 2, 3, 4, 7, 8]
+    with pytest.raises(ValueError):
+        add_late_players(base, {1, 2, 3, 4}, [9])
+
+
+def test_admin_adds_late_player_after_draw(santa):
+    people = [{"userId": uid, "name": f"P{uid}"} for uid in (10, 11, 12)]
+    admin = santa.as_user(1, "Администратор")
+    admin.call("PUT", "/secret-santa/admin", json={"participants": people})
+    admin.call("POST", "/secret-santa/admin/draw")
+    first = santa.as_user(10).call("POST", "/secret-santa/reveal").json()["receiver"]
+    saved = santa.as_user(1, "Администратор").call("PUT", "/secret-santa/admin", json={"participants": people + [{"userId": 13, "name": "P13"}]})
+    assert saved.status_code == 200 and len(saved.json()["participants"]) == 4 and saved.json()["game"]["status"] == "drawn"
+    assert santa.as_user(10).call("POST", "/secret-santa/reveal").json()["receiver"] == first
+    got = {uid: santa.as_user(uid).call("POST", "/secret-santa/reveal").json()["receiver"] for uid in (11, 12, 13)}
+    assert sorted([first, *got.values()]) == ["P10", "P11", "P12", "P13"]
+
+
 def test_game_flow_keeps_pairs_secret(santa):
     people = [{"userId": uid, "name": name} for uid, name in [(10, "Anna"), (11, "Nail"), (12, "Zafar"), (13, "Iroda")]]
     # Open to everyone; only admins and the organizer manage the game.
@@ -110,5 +140,8 @@ def test_game_flow_keeps_pairs_secret(santa):
 
     changed = santa.as_user(1, "Администратор").call("PUT", "/secret-santa/admin", json={"participants": people[:3]})
     assert changed.status_code == 409
+    # Everyone has looked already, so a late player has nowhere to go without changing a known pair.
+    late = santa.call("PUT", "/secret-santa/admin", json={"participants": people + [{"userId": 14, "name": "Late"}]})
+    assert late.status_code == 409
     assert santa.call("POST", "/secret-santa/admin/reset").json()["game"]["status"] == "draft"
     assert santa.as_user(10).call("GET", "/secret-santa").json()["revealed"] is False

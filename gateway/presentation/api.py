@@ -29,7 +29,6 @@ from presentation.routes import (
     inventory_routes,
     roles,
     todos_routes,
-    chat_routes,
     contacts_routes,
     correspondence_routes,
     hr_routes,
@@ -155,7 +154,6 @@ app.include_router(inventory_routes.router)
 app.include_router(roles.router)
 app.include_router(todos_routes.router)
 app.include_router(chat_ws.router)
-app.include_router(chat_routes.router)
 app.include_router(contacts_routes.router)
 app.include_router(correspondence_routes.router)
 app.include_router(hr_routes.router)

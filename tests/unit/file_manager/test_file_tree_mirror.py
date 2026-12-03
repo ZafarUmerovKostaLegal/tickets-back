@@ -11,6 +11,8 @@ from support.service_path import ensure_service_in_path
 
 @pytest.fixture()
 def env(monkeypatch):
+    # The tree is made of hard links to plain files; with encryption on it is switched off (test below).
+    monkeypatch.delenv("BLOB_ENCRYPTION_KEY", raising=False)
     ensure_service_in_path("file_manager")
     from fastapi.testclient import TestClient
 
@@ -96,3 +98,27 @@ def test_safe_names_and_unique_names():
     taken: set[str] = set()
     assert [unique_name(n, taken) for n in ("Договор.pdf", "договор.PDF", "Договор.pdf")] == ["Договор.pdf", "договор (2).PDF", "Договор (3).pdf"]
     assert Path(safe_name("../../etc/passwd")).name == safe_name("../../etc/passwd")
+
+
+def test_tree_is_off_and_cleared_when_files_are_encrypted(monkeypatch, tmp_path):
+    ensure_service_in_path("file_manager")
+    import asyncio
+    import base64
+
+    from infrastructure import mirror
+    from infrastructure.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "mirror_dir", str(tmp_path))
+    (tmp_path / "Acme LLC" / "KL-1").mkdir(parents=True)
+    (tmp_path / "Acme LLC" / "KL-1" / "contract.pdf").write_bytes(b"plain copy")
+    (tmp_path / "README.txt").write_text("tree")
+    monkeypatch.setenv("BLOB_ENCRYPTION_KEY", base64.b64encode(bytes(32)).decode())
+
+    async def run():
+        mirror.start(None)
+        await mirror._task
+        return await mirror.sync_all(None)
+
+    assert asyncio.run(run())["disabled"] == "encrypted"
+    assert list(tmp_path.iterdir()) == [] and mirror.status()["encrypted"] is True
+    mirror._task = None

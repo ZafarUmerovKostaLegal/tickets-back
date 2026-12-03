@@ -21,44 +21,6 @@ async def health():
     )
 
 
-@router.get("/chat", summary="Проверка доступности микросервиса chat с gateway")
-async def health_chat():
-    base = (get_settings().chat_service_url or "").rstrip("/")
-    if not base:
-        return JSONResponse(
-            status_code=503,
-            content={
-                "detail": "CHAT_SERVICE_URL not configured",
-                "hint": "Задайте CHAT_SERVICE_URL=http://chat_api:1252",
-            },
-        )
-    try:
-        async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
-            r = await client.get(f"{base}/health")
-    except httpx.RequestError as e:
-        return JSONResponse(
-            status_code=503,
-            content={
-                "detail": "Chat unreachable from gateway",
-                "chat_service_url": base,
-                "upstream_error": type(e).__name__,
-                "upstream_message": str(e)[:500],
-            },
-        )
-    if r.status_code != 200:
-        return JSONResponse(
-            status_code=503,
-            content={
-                "detail": "Chat /health not OK",
-                "chat_service_url": base,
-                "upstream_status": r.status_code,
-            },
-        )
-    return JSONResponse(
-        content={"status": "ok", "chat": "reachable", "chat_service_url": base}
-    )
-
-
 @router.get("/contacts", summary="Проверка доступности микросервиса contacts с gateway")
 async def health_contacts():
     base = (get_settings().contacts_service_url or "").rstrip("/")

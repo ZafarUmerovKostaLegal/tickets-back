@@ -9,9 +9,9 @@ from application.use_cases import (
     GetCurrentUserUseCase,
     InvalidateSessionUseCase,
 )
-from application.ports import UserRepositoryPort, TokenServicePort, RoleRepositoryPort
+from application.ports import UserRepositoryPort, TokenServicePort
 from infrastructure.database import get_session
-from infrastructure.repositories import UserRepository, RoleRepository
+from infrastructure.repositories import UserRepository
 from infrastructure.jwt_service import JWTService
 from infrastructure.azure_ad import (
     AzureTokenExchangeError,
@@ -32,7 +32,6 @@ from presentation.http_auth import access_token_from_request
 from presentation.schemas import (
     UserResponse,
     TokenResponse,
-    RoleItem,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -103,16 +102,6 @@ def get_current_user_use_case(
     token_service: TokenServicePort = Depends(get_token_service),
 ) -> GetCurrentUserUseCase:
     return GetCurrentUserUseCase(user_repo, token_service)
-
-
-def get_role_repo(session: AsyncSession = Depends(get_session)) -> RoleRepositoryPort:
-    return RoleRepository(session)
-
-
-@router.get("/roles")
-async def list_roles(role_repo: RoleRepositoryPort = Depends(get_role_repo)):
-    roles = await role_repo.list_all()
-    return [RoleItem(value=r["name"], label=r["name"]) for r in roles]
 
 
 @router.get("/login")

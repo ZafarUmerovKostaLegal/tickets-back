@@ -101,25 +101,6 @@ async def recent_documents(
     return {"documents": out}
 
 
-@router.get("/checked-out")
-async def checked_out_documents(
-    scope: str = Query(default="mine"),
-    session: AsyncSession = Depends(get_session),
-    viewer: Viewer = Depends(get_viewer),
-):
-    dirx, _, allowed = await _readable(session, viewer)
-    query = select(DocumentModel).where(
-        DocumentModel.deleted_at.is_(None),
-        DocumentModel.checked_out_by_user_id.is_not(None),
-        *(await doc_scope(session, viewer)),
-    )
-    if scope != "all" or not viewer.manager:
-        query = query.where(DocumentModel.checked_out_by_user_id == viewer.user_id)
-    docs = list(await session.scalars(query.order_by(DocumentModel.checked_out_at.desc()).limit(300)))
-    favorites = await favorite_ids(session, viewer.user_id)
-    return {"documents": [doc_out(doc, dirx, favorites) for doc in docs if doc.matter_id in allowed]}
-
-
 @router.get("/search")
 async def search_documents(
     q: str = Query(default="", max_length=200),
@@ -398,7 +379,7 @@ def _unlink_blobs(shas: list[str]) -> int:
         try:
             path = blobs.blob_path(sha)
             if path.exists():
-                freed += path.stat().st_size
+                freed += blobs.store.blob_size(sha)
                 path.unlink()
         except (OSError, ValueError):
             continue

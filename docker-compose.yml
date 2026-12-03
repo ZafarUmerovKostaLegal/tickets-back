@@ -21,7 +21,6 @@ services:
       - ATTENDANCE_SERVICE_URL=${ATTENDANCE_SERVICE_URL:-http://attendance:1239}
       - VACATION_SERVICE_URL=${VACATION_SERVICE_URL:-http://vacation:1244}
       - CALL_SCHEDULE_SERVICE_URL=${CALL_SCHEDULE_SERVICE_URL:-http://call_schedule:1245}
-      - CHAT_SERVICE_URL=${CHAT_SERVICE_URL:-http://chat_api:1252}
       - CONTACTS_SERVICE_URL=${CONTACTS_SERVICE_URL:-http://contacts:1248}
       - CORRESPONDENCE_SERVICE_URL=${CORRESPONDENCE_SERVICE_URL:-http://correspondence:1249}
       - HR_SERVICE_URL=${HR_SERVICE_URL:-http://hr:1250}
@@ -93,8 +92,6 @@ services:
         condition: service_started
       call_schedule:
         condition: service_started
-      chat_api:
-        condition: service_started
       contacts:
         condition: service_started
       correspondence:
@@ -164,6 +161,7 @@ services:
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
       - AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
       - DATABASE_URL=${LEGAL_HUB_DATABASE_URL:-sqlite+aiosqlite:///./data/legal_hub.db}
+      - BLOB_ENCRYPTION_KEY=${BLOB_ENCRYPTION_KEY:-}
       - LEGAL_HUB_PUBLIC_APP_URL=${LEGAL_HUB_PUBLIC_APP_URL:-https://tickets.kostalegal.com}
       - LEGAL_HUB_SMTP_HOST=${LEGAL_HUB_SMTP_HOST:-${EXPENSE_SMTP_HOST:-}}
       - LEGAL_HUB_SMTP_PORT=${LEGAL_HUB_SMTP_PORT:-${EXPENSE_SMTP_PORT:-587}}
@@ -196,6 +194,7 @@ services:
       - AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
       - TIME_TRACKING_SERVICE_URL=${TIME_TRACKING_SERVICE_URL:-http://time_tracking:1241}
       - DATABASE_URL=${FILE_MANAGER_DATABASE_URL:-sqlite+aiosqlite:///./data/file_manager.db}
+      - BLOB_ENCRYPTION_KEY=${BLOB_ENCRYPTION_KEY:-}
       - FILE_MANAGER_MAX_FILE_BYTES=${FILE_MANAGER_MAX_FILE_BYTES:-52428800}
       - AZURE_TENANT_ID=${AZURE_TENANT_ID:-}
       - AZURE_CLIENT_ID=${AZURE_CLIENT_ID:-}
@@ -416,34 +415,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-
-  chat_api:
-    build:
-      context: .
-      dockerfile: chat/Dockerfile
-    restart: unless-stopped
-    environment:
-      - DATABASE_URL=${CHAT_DATABASE_URL:-postgresql://chat:chat@chat_db:5432/kosta_chat}
-      - CHAT_DISABLE_DB=${CHAT_DISABLE_DB:-1}
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - CHAT_PUSH_URL=${CHAT_PUSH_URL:-http://gateway:1234/api/v1/chat/internal/push}
-      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
-      - CHAT_VAPID_PUBLIC_KEY=${CHAT_VAPID_PUBLIC_KEY:-}
-      - CHAT_VAPID_PRIVATE_KEY=${CHAT_VAPID_PRIVATE_KEY:-}
-      - CHAT_VAPID_SUBJECT=${CHAT_VAPID_SUBJECT:-mailto:notifications@kostalegal.com}
-      - MEDIA_PATH=${MEDIA_PATH:-/app/media}
-      - MAX_FILE_BYTES=${CHAT_MAX_FILE_BYTES:-15728640}
-    volumes:
-      - media_storage:/app/media
-    healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1252/health\", timeout=3)"' ]
-      interval: 10s
-      timeout: 5s
-      retries: 8
-      start_period: 30s
-    depends_on:
-      chat_db:
-        condition: service_started
 
   chat_db:
     image: postgres:16-alpine

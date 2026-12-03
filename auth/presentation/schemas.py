@@ -143,22 +143,10 @@ class OutlookExchangeBody(BaseModel):
     model_config = {"populate_by_name": True}
 
 
-class OutlookRefreshBody(BaseModel):
-    refresh_token: str = Field(..., alias="refreshToken", min_length=20)
-    device_id: str = Field(..., alias="deviceId", min_length=8, max_length=128)
-
-    model_config = {"populate_by_name": True}
-
-
 class HealthResponse(BaseModel):
     status: str
     service: str
     timestamp: datetime
-
-
-class RoleItem(BaseModel):
-    value: str
-    label: str
 
 
 class RoleResponse(BaseModel):

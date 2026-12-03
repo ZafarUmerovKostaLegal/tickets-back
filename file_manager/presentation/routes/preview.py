@@ -6,8 +6,8 @@ import io
 from collections.abc import Callable
 from email.parser import BytesHeaderParser
 from typing import BinaryIO
-from urllib.parse import quote
 
+from backend_common.media_response import stored_file_headers
 from backend_common.archive_view import (
     MAX_EMAIL_BYTES,
     eml_attachment,
@@ -19,7 +19,7 @@ from backend_common.archive_view import (
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from fastapi.responses import Response, StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
@@ -64,7 +64,7 @@ def opener(row: VersionModel) -> Callable[[], BinaryIO]:
         path = blobs.blob_path(row.blob_sha)
         if not path.is_file():
             raise HTTPException(status_code=404, detail="Файл не найден в хранилище")
-        return lambda: open(path, "rb")
+        return lambda: blobs.store.open_path(path)
     content = row.content or b""
     return lambda: io.BytesIO(content)
 
@@ -86,14 +86,11 @@ async def entry_response(open_source: Callable[[], BinaryIO], index: int, *, inl
         raise HTTPException(status_code=404, detail="В архиве нет такого файла") from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    safe = stored_file_headers(name, media, inline=inline, extra={"Content-Length": str(size)})
     return StreamingResponse(
         iterate_in_threadpool(stream_zip_entry(open_source, index)),
-        media_type=media,
-        headers={
-            "Content-Disposition": f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(name)}",
-            "Content-Length": str(size),
-            "Cache-Control": "private, no-store",
-        },
+        media_type=safe[0],
+        headers=safe[1],
     )
 
 
@@ -322,7 +319,5 @@ async def email_attachment(
         name, media, payload = await run_in_threadpool(eml_attachment, data, index)
     except KeyError:
         raise HTTPException(status_code=404, detail="Вложение не найдено") from None
-    return Response(content=payload, media_type=media, headers={
-        "Content-Disposition": f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(name)}",
-        "Cache-Control": "private, no-store",
-    })
+    media, headers = stored_file_headers(name, media, inline=inline)
+    return Response(content=payload, media_type=media, headers=headers)

@@ -119,3 +119,33 @@ def media_file_response(
             "Content-Disposition": f"{disposition}; filename=\"{filename}\"; filename*=UTF-8''{quote(filename)}",
         },
     )
+
+
+_SCRIPTABLE_MIME = re.compile(r"^(text/(html|xml|xsl|javascript|ecmascript|css)|application/(xhtml|xml|xslt|javascript|x-javascript|ecmascript)|image/svg|[a-z]+/[\w.-]*\+xml)")
+
+
+def stored_file_headers(name: str | None, content_type: str | None, *, inline: bool,
+                        extra: dict[str, str] | None = None) -> tuple[str, dict[str, str]]:
+    """Media type and headers for a user-uploaded file served from the API origin.
+
+    The stored content type comes from the uploader, so it is not trusted: anything a browser could run as a page
+    (HTML, SVG, XML, JS) is served as plain text when opened and as a binary stream when downloaded, and every
+    response forbids MIME sniffing and runs in a CSP sandbox (no scripts, no access to the API origin).
+    """
+    filename = Path((name or "file").replace("\\", "/")).name or "file"
+    media = (content_type or "").split(";")[0].strip().lower()
+    if not media or "/" not in media:
+        media = (mimetypes.guess_type(filename)[0] or "application/octet-stream").lower()
+    risky = Path(filename).suffix.lower() in _FORCE_DOWNLOAD_EXT or bool(_SCRIPTABLE_MIME.match(media))
+    if risky:
+        media = "text/plain; charset=utf-8" if inline else "application/octet-stream"
+    headers = {
+        "Content-Disposition": f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(filename)}",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if media != "application/pdf":
+        headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox"
+    if extra:
+        headers.update(extra)
+    return media, headers

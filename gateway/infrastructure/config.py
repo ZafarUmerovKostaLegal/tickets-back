@@ -15,7 +15,6 @@ _DEFAULT_SERVICE_URLS: dict[str, str] = {
     "attendance_service_url": "http://attendance:1239",
     "vacation_service_url": "http://vacation:1244",
     "call_schedule_service_url": "http://call_schedule:1245",
-    "chat_service_url": "http://chat_api:1252",
     "contacts_service_url": "http://contacts:1248",
     "correspondence_service_url": "http://correspondence:1249",
     "hr_service_url": "http://hr:1250",
@@ -47,7 +46,6 @@ class Settings(BaseSettings):
     attendance_hikvision_allowed_ips: str = ""
     todos_service_url: str = ""
     call_schedule_service_url: str = ""
-    chat_service_url: str = ""
     contacts_service_url: str = ""
     correspondence_service_url: str = ""
     hr_service_url: str = ""

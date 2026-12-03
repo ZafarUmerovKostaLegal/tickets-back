@@ -5,8 +5,8 @@ from __future__ import annotations
 import io
 from collections.abc import Callable
 from typing import BinaryIO
-from urllib.parse import quote
 
+from backend_common.media_response import stored_file_headers
 from backend_common.archive_view import MAX_EMAIL_BYTES, eml_attachment, list_zip, parse_eml, stream_zip_entry, zip_entry
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response, StreamingResponse
@@ -35,7 +35,7 @@ def opener(item: LegalHubDriveFileModel) -> Callable[[], BinaryIO]:
         path = blobs.store.blob_path(item.blob_sha)
         if not path.is_file():
             raise HTTPException(status_code=404, detail="Файл не найден в хранилище")
-        return lambda: open(path, "rb")
+        return lambda: blobs.store.open_path(path)
     content = item.content or b""
     return lambda: io.BytesIO(content)
 
@@ -57,11 +57,8 @@ async def entry_response(open_source: Callable[[], BinaryIO], index: int, *, inl
         raise HTTPException(status_code=404, detail="В архиве нет такого файла") from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    return StreamingResponse(iterate_in_threadpool(stream_zip_entry(open_source, index)), media_type=media, headers={
-        "Content-Disposition": f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(name)}",
-        "Content-Length": str(size),
-        "Cache-Control": "private, no-store",
-    })
+    safe = stored_file_headers(name, media, inline=inline, extra={"Content-Length": str(size)})
+    return StreamingResponse(iterate_in_threadpool(stream_zip_entry(open_source, index)), media_type=safe[0], headers=safe[1])
 
 
 async def _email_bytes(item: LegalHubDriveFileModel) -> bytes:
@@ -100,7 +97,5 @@ async def drive_email_attachment(file_id: str, index: int, inline: bool = Query(
         name, media, payload = await run_in_threadpool(eml_attachment, data, index)
     except KeyError:
         raise HTTPException(status_code=404, detail="Вложение не найдено") from None
-    return Response(content=payload, media_type=media, headers={
-        "Content-Disposition": f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(name)}",
-        "Cache-Control": "private, no-store",
-    })
+    media, headers = stored_file_headers(name, media, inline=inline)
+    return Response(content=payload, media_type=media, headers=headers)

@@ -33,8 +33,6 @@ def request_body(method: str, path: str) -> Any | None:
         return {"partner_user_id": 1, "doc_type": "letter", "subject": "E2E"}
     if "/vacations/leave-requests" in p and method == "POST":
         return {"leave_kind_id": 1, "date_from": "2026-08-01", "date_to": "2026-08-05"}
-    if "/chat/" in p and "/messages" in p and method == "POST":
-        return {"body": "e2e"}
     if "/reports/partner-confirmations" in p:
         return {"project_id": "p1", "week_start": "2026-01-06"}
     if method == "PATCH":

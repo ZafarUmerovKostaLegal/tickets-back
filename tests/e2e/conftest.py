@@ -52,11 +52,6 @@ def vacation_route_specs() -> list[RouteSpec]:
 
 
 @pytest.fixture(scope="session")
-def chat_route_specs() -> list[RouteSpec]:
-    return _load_service_routes("chat")
-
-
-@pytest.fixture(scope="session")
 def todos_route_specs() -> list[RouteSpec]:
     return _load_service_routes("todos")
 

@@ -15,6 +15,8 @@ from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
 
+from infrastructure import blobs
+
 CHUNK = 1024 * 1024
 # Formats that are already compressed: deflating them again only burns CPU.
 PACKED_SUFFIXES = frozenset({
@@ -99,7 +101,7 @@ async def stream_zip(
                     continue
                 big = item.size >= zipfile.ZIP64_LIMIT // 2
                 try:
-                    source = await run_in_threadpool(item.path.open, "rb")
+                    source = await run_in_threadpool(blobs.store.open_path, item.path)
                 except OSError:
                     skipped.append(item.name)
                     continue

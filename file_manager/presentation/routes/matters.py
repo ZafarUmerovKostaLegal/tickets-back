@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.access import has_level, safe_name
+from application.access import safe_name
 from infrastructure.config import get_settings
 from infrastructure.database import get_session
 from infrastructure.models import (
@@ -522,11 +522,3 @@ async def upload_documents(
     }
 
 
-@router.get("/matters/{matter_id}/level")
-async def my_matter_level(
-    matter_id: str,
-    session: AsyncSession = Depends(get_session),
-    viewer: Viewer = Depends(get_viewer),
-):
-    _, matter, level = await require_matter(session, viewer, matter_id, "read")
-    return {"matterId": matter.id, "level": level, "canEdit": has_level(level, "edit")}

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.secret_santa import MIN_PARTICIPANTS, draw_pairs, is_santa_admin, is_santa_organizer
+from application.secret_santa import MIN_PARTICIPANTS, add_late_players, draw_pairs, is_santa_admin, is_santa_organizer
 from infrastructure.database import get_session
 from infrastructure.models import SecretSantaGameModel, SecretSantaParticipantModel
 from presentation.dependencies import CurrentEmployee, get_current_employee
@@ -137,8 +137,27 @@ async def save_game(body: GameIn, session: Session, employee: Employee) -> dict:
                 continue
             seen.add(person.userId)
             session.add(SecretSantaParticipantModel(game_id=game.id, user_id=person.userId, display_name=person.name.strip() or f"#{person.userId}"))
-    elif {p.userId for p in body.participants} != {row.user_id for row in await _participants(session, game.id)}:
-        raise HTTPException(status_code=409, detail="После жеребьёвки состав участников не меняется — сначала сбросьте игру")
+    else:
+        people = await _participants(session, game.id)
+        existing = {row.user_id for row in people}
+        wanted = {p.userId for p in body.participants}
+        if not existing <= wanted:
+            raise HTTPException(status_code=409, detail="После жеребьёвки участников можно только добавлять — чтобы убрать, сбросьте игру")
+        late = [p for p in dict((p.userId, p) for p in body.participants).values() if p.userId not in existing]
+        if late:
+            try:
+                pairs = add_late_players(
+                    {row.user_id: row.receiver_user_id for row in people if row.receiver_user_id is not None},
+                    {row.user_id for row in people if row.revealed_at is not None},
+                    [p.userId for p in late],
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            for row in people:
+                row.receiver_user_id = pairs.get(row.user_id, row.receiver_user_id)
+            for person in late:
+                session.add(SecretSantaParticipantModel(
+                    game_id=game.id, user_id=person.userId, display_name=person.name.strip() or f"#{person.userId}", receiver_user_id=pairs[person.userId]))
     await session.commit()
     return await admin_view(session, employee)
 

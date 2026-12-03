@@ -10,7 +10,6 @@ source =
     expenses/application
     notifications/application
     inventory/application
-    chat/presentation/schemas.py
     contacts/presentation
 omit =
     */tests/*

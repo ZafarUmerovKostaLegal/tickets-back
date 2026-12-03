@@ -18,18 +18,28 @@ import json
 import os
 import shutil
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import BinaryIO
 
 from fastapi import HTTPException
+
+from backend_common.blob_crypto import encrypt_bytes, encrypt_file, is_encrypted_file, load_key, open_plain, plain_size
 
 READ_BLOCK = 1024 * 1024
 
 
 class BlobStore:
-    def __init__(self, root: Callable[[], str | Path]):
+    def __init__(self, root: Callable[[], str | Path], key: Callable[[], bytes | None] = load_key):
         self._root = root
+        self._key = key
+
+    def key(self) -> bytes | None:
+        return self._key()
+
+    def encrypting(self) -> bool:
+        return self.key() is not None
 
     def root(self) -> Path:
         path = Path(self._root())
@@ -71,8 +81,9 @@ class BlobStore:
         if self.has_blob(sha):
             return sha
         tmp = self.tmp_dir() / f"put-{sha}-{os.getpid()}-{id(content)}"
+        key = self.key()
         with open(tmp, "wb") as fh:
-            fh.write(content)
+            fh.write(encrypt_bytes(content, key) if key else content)
             fh.flush()
             os.fsync(fh.fileno())
         self._place(tmp, sha)
@@ -89,19 +100,86 @@ class BlobStore:
     def adopt(self, path: Path) -> tuple[str, int]:
         size = path.stat().st_size
         sha = self.file_sha256(path)
+        key = self.key()
+        if key and not self.has_blob(sha):
+            sealed = self.tmp_dir() / f"enc-{sha}-{os.getpid()}"
+            try:
+                encrypt_file(path, sealed, key)
+            except BaseException:
+                sealed.unlink(missing_ok=True)
+                raise
+            path.unlink(missing_ok=True)
+            path = sealed
         self._place(path, sha)
         return sha, size
 
+    def open_path(self, path: Path) -> BinaryIO:
+        """Plain content of a blob file, whether it was stored encrypted or not."""
+        return open_plain(path, self.key())
+
+    def open_blob(self, sha: str) -> BinaryIO:
+        return self.open_path(self.blob_path(sha))
+
+    def blob_size(self, sha: str) -> int:
+        return plain_size(self.blob_path(sha))
+
     def read_head(self, sha: str, size: int = 64 * 1024) -> bytes:
         try:
-            with open(self.blob_path(sha), "rb") as fh:
+            with self.open_blob(sha) as fh:
                 return fh.read(size)
         except (OSError, ValueError):
             return b""
 
     def read_all(self, sha: str) -> bytes:
-        with open(self.blob_path(sha), "rb") as fh:
+        with self.open_blob(sha) as fh:
             return fh.read()
+
+    def iter_blob_paths(self) -> Iterator[Path]:
+        root = self.root()
+        for first in sorted(root.iterdir()):
+            if not first.is_dir() or len(first.name) != 2:
+                continue
+            for second in sorted(first.iterdir()):
+                if not second.is_dir():
+                    continue
+                for path in sorted(second.iterdir()):
+                    if path.is_file() and len(path.name) == 64:
+                        yield path
+
+    def encrypt_existing(self, *, dry_run: bool = False, log: Callable[[str], None] = print) -> dict[str, int]:
+        """Encrypt blobs that were stored before encryption was turned on. Each file is encrypted into a temp file,
+        decrypted back and checked against its SHA-256 name, and only then swapped in — an interrupted run leaves
+        every blob readable and can simply be started again."""
+        key = self.key()
+        if key is None:
+            raise RuntimeError("BLOB_ENCRYPTION_KEY is not set")
+        stats = {"encrypted": 0, "already": 0, "failed": 0, "bytes": 0}
+        for path in self.iter_blob_paths():
+            if is_encrypted_file(path):
+                stats["already"] += 1
+                continue
+            size = path.stat().st_size
+            if dry_run:
+                stats["encrypted"] += 1
+                stats["bytes"] += size
+                continue
+            sealed = self.tmp_dir() / f"migrate-{path.name}-{os.getpid()}"
+            try:
+                encrypt_file(path, sealed, key)
+                h = hashlib.sha256()
+                with open_plain(sealed, key) as fh:
+                    while block := fh.read(READ_BLOCK):
+                        h.update(block)
+                if h.hexdigest() != path.name:
+                    raise OSError("content check failed")
+                os.replace(sealed, path)
+                stats["encrypted"] += 1
+                stats["bytes"] += size
+            except Exception as exc:  # noqa: BLE001 — keep going, the plain blob stays as it was
+                sealed.unlink(missing_ok=True)
+                stats["failed"] += 1
+                log(f"skip {path.name}: {exc}")
+        return stats
 
     def free_bytes(self) -> int:
         return shutil.disk_usage(self.root()).free

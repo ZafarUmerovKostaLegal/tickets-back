@@ -143,13 +143,6 @@ def _service_client(service: str):
 
 
 @pytest.fixture
-async def chat_client():
-    transport = _service_client("chat")
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client
-
-
-@pytest.fixture
 async def contacts_client():
     transport = _service_client("contacts")
     async with AsyncClient(transport=transport, base_url="http://test") as client:

@@ -21,7 +21,6 @@ SERVICE_APPS = (
     "todos",
     "expenses",
     "vacation",
-    "chat",
     "correspondence",
     "contacts",
     "call_schedule",

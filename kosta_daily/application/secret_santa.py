@@ -29,3 +29,19 @@ def draw_pairs(user_ids: list[int]) -> dict[int, int]:
     rng.shuffle(order)
     return {order[i]: order[(i + 1) % len(order)] for i in range(len(order))}
 
+
+def add_late_players(pairs: dict[int, int], revealed: set[int], new_ids: list[int]) -> dict[int, int]:
+    """Splice late players into the drawn cycle after givers who have not looked yet, so nobody's known receiver changes."""
+    result = dict(pairs)
+    rng = secrets.SystemRandom()
+    for uid in dict.fromkeys(new_ids):
+        if uid in result:
+            continue
+        open_givers = [giver for giver in result if giver not in revealed]
+        if not open_givers:
+            raise ValueError("Все участники уже узнали получателя — добавить игрока можно только после сброса жеребьёвки")
+        giver = rng.choice(open_givers)
+        result[uid] = result[giver]
+        result[giver] = uid
+    return result
+

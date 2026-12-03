@@ -7,15 +7,17 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 from starlette.concurrency import run_in_threadpool
 
+from backend_common.blob_response import blob_response
 from backend_common.blob_store import read_link, sign_link
+from backend_common.media_response import stored_file_headers
 
 from infrastructure import blobs
 from infrastructure.database import async_session_factory, get_session
@@ -610,6 +612,7 @@ async def upload_files(
 @router.get("/drive/files/{file_id}")
 async def download_drive_file(
     file_id: str,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     user: dict = Depends(require_user),
 ):
@@ -618,20 +621,13 @@ async def download_drive_file(
         raise HTTPException(status_code=404, detail="Файл не найден")
     tree = await load_tree(session, user)
     tree.require(item.folder_id, "read")
-    return _file_response(item)
+    return _file_response(item, request)
 
 
-def _file_response(item: LegalHubDriveFileModel, *, inline: bool = False) -> Response:
-    headers = {
-        "Content-Disposition": f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(item.name)}",
-        "Cache-Control": "private, no-store",
-    }
-    media = item.content_type or "application/octet-stream"
+def _file_response(item: LegalHubDriveFileModel, request: Request, *, inline: bool = False) -> Response:
+    media, headers = stored_file_headers(item.name, item.content_type, inline=inline)
     if item.blob_sha:
-        path = blobs.store.blob_path(item.blob_sha)
-        if not path.is_file():
-            raise HTTPException(status_code=404, detail="Файл не найден в хранилище")
-        return FileResponse(path, media_type=media, headers=headers)  # streamed, Range supported
+        return blob_response(blobs.store, item.blob_sha, media_type=media, headers=headers, request=request)  # streamed, Range supported
     return Response(content=item.content, media_type=media, headers=headers)
 
 
@@ -657,7 +653,7 @@ async def drive_file_link(
 
 
 @router.get("/drive/dl/{token}")
-async def drive_signed_download(token: str, session: AsyncSession = Depends(get_session)):
+async def drive_signed_download(token: str, request: Request, session: AsyncSession = Depends(get_session)):
     payload = read_link(blobs.link_secret(), token)
     item = await session.get(LegalHubDriveFileModel, str(payload.get("f", "")))
     if item is None:
@@ -665,7 +661,7 @@ async def drive_signed_download(token: str, session: AsyncSession = Depends(get_
     if payload.get("e") is not None:
         from presentation.routes.drive_preview import entry_response, opener
         return await entry_response(opener(item), int(payload["e"]), inline=bool(payload.get("i")))
-    return _file_response(item, inline=bool(payload.get("i")))
+    return _file_response(item, request, inline=bool(payload.get("i")))
 
 
 async def archive_drive_file(
