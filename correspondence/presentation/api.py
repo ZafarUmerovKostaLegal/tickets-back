@@ -11,6 +11,11 @@ from infrastructure.database import Base, engine
 from infrastructure import models              
 from presentation.routes import correspondence, health
 
+from backend_common.http_pool import install as _install_http_pool
+from backend_common.jobs import start_worker, stop_worker
+
+_install_http_pool()
+
 _log = logging.getLogger("correspondence.startup")
 
 _STARTUP_RETRIES = 30
@@ -95,7 +100,9 @@ async def lifespan(app: FastAPI):
     else:
         assert last_exc is not None
         raise last_exc
+    start_worker()
     yield
+    await stop_worker()
 
 
 app = FastAPI(

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -34,6 +35,7 @@ from application.partner_snapshot_invoice_preview import (
 )
 from infrastructure.database import get_session
 from infrastructure.models import TimeManagerClientModel, TimeManagerClientProjectModel
+from infrastructure.models_invoices import InvoiceAuditLogModel
 from infrastructure.repository_invoices import InvoiceRepository
 from infrastructure.repository_partner_report_confirmations import (
     PartnerReportConfirmationRepository,
@@ -417,20 +419,20 @@ async def send_invoice_route(
     inv = await send_invoice(session, inv, actor_auth_user_id=actor)
     await session.commit()
     if first_issue:
-        from infrastructure.config import get_settings
-        from infrastructure.invoice_issued_notify import notify_invoice_issued_to_accounting
+        from backend_common.jobs import defer
+        from infrastructure import invoice_issued_notify  # noqa: F401 — registers the job
 
         client_name = None
         if inv.client_id:
             client = await session.get(TimeManagerClientModel, inv.client_id)
             if client is not None:
                 client_name = (getattr(client, "name", None) or "").strip() or None
-        await notify_invoice_issued_to_accounting(
-            get_settings(),
+        await defer(
+            "time_tracking.invoice_issued",
             invoice_id=inv.id,
             invoice_number=inv.invoice_number or inv.id,
             client_name=client_name,
-            total_amount=inv.total_amount,
+            total_amount=str(inv.total_amount) if inv.total_amount is not None else None,
             currency=inv.currency,
         )
     inv2 = await InvoiceRepository(session).get_with_children(invoice_id)
@@ -519,6 +521,46 @@ async def registry_status_route(
     inv2 = await InvoiceRepository(session).get_with_children(invoice_id)
     assert inv2
     return await invoice_to_dict_async(session, inv2, include_lines=False, include_payments=True)
+
+
+@router.put("/{invoice_id}/bank-commission")
+async def bank_commission_route(
+    invoice_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    actor: int = Depends(invoice_actor_auth_user_id),
+):
+    """Bank fee for accounting only: it does not change the balance or the status of the invoice."""
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Некорректный JSON тела запроса") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Тело запроса должно быть JSON-объектом")
+    raw = str(payload.get("amount") if payload.get("amount") is not None else "").strip().replace(" ", "").replace(",", ".")
+    value: Decimal | None = None
+    if raw:
+        try:
+            value = Decimal(raw)
+        except (InvalidOperation, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="Некорректная сумма комиссии") from exc
+        if not value.is_finite() or value < 0 or value > Decimal("1e14"):
+            raise HTTPException(status_code=400, detail="Некорректная сумма комиссии")
+        value = value.quantize(Decimal("0.0001"))
+    inv = await InvoiceRepository(session).get_with_children(invoice_id)
+    if not inv:
+        raise HTTPException(status_code=404, detail="Счёт не найден")
+    previous = inv.bank_commission
+    inv.bank_commission = value
+    session.add(InvoiceAuditLogModel(
+        invoice_id=inv.id,
+        action="bank_commission_set",
+        detail=json.dumps({"from": str(previous) if previous is not None else None, "to": str(value) if value is not None else None}),
+        actor_auth_user_id=actor,
+        created_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+    return {"invoiceId": inv.id, "bankCommission": str(value) if value is not None else None}
 
 
 @router.post("/{invoice_id}/mark-viewed")

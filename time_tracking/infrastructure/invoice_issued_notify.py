@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import httpx
 
+from backend_common.jobs import job
 from infrastructure.config import Settings
 from infrastructure.invoice_sent_mail import send_invoice_issued_notice
 
@@ -109,3 +110,12 @@ async def notify_invoice_issued_to_accounting(
         )
     except Exception:
         _log.exception("invoice issued mail failed invoice=%s", inv)
+
+
+@job("time_tracking.invoice_issued")
+async def _invoice_issued_job(*, total_amount: str | None = None, **kwargs) -> None:
+    from infrastructure.config import get_settings
+
+    await notify_invoice_issued_to_accounting(
+        get_settings(), total_amount=Decimal(total_amount) if total_amount is not None else None, **kwargs,
+    )

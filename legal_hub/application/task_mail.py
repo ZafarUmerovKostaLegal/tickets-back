@@ -6,8 +6,9 @@ from email.message import EmailMessage
 
 import aiosmtplib
 import httpx
+from infrastructure.config import Settings, get_settings
 
-from infrastructure.config import Settings
+from backend_common.jobs import job
 
 _log = logging.getLogger("legal_hub.mail")
 
@@ -129,3 +130,12 @@ async def notify_assignee(
     except Exception:
         _log.exception("legal hub mail was not sent")
 
+
+def public_actor(user: dict) -> dict:
+    """The acting user for a queued notification, without the bearer token."""
+    return {key: value for key, value in user.items() if key != "authorization"}
+
+
+@job("legal_hub.notify_assignee")
+async def notify_assignee_job(**kwargs) -> None:
+    await notify_assignee(get_settings(), **kwargs)

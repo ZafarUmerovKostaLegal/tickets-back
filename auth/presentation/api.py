@@ -12,6 +12,14 @@ from infrastructure.config import get_settings, validate_production_secrets
 from presentation.routes import auth_routes, user_routes, role_routes, health, internal_routes, outlook_auth_routes
 from presentation.startup import ensure_auth_schema, seed_default_roles
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
+from infrastructure.auth_cache_signal import install as _install_auth_cache_signal  # noqa: E402
+
+_install_auth_cache_signal()
+
 _log = logging.getLogger("auth.startup")
 
 

@@ -10,6 +10,10 @@ from infrastructure.database import engine, Base
 from infrastructure.models import TicketModel, CommentModel
 from presentation.routes import health, tickets_routes, ws_tickets
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

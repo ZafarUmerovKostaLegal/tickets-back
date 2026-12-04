@@ -90,3 +90,31 @@ async def databases_overview(_: dict = Depends(require_ops_databases_admin)):
         ),
         "databases": items,
     }
+
+
+@router.get("/queues", summary="Фоновые очереди задач всех сервисов (только администраторы, только чтение)")
+async def queues_overview(_: dict = Depends(require_ops_databases_admin)):
+    from backend_common.redis_conn import get_redis, mark_down
+
+    redis = get_redis()
+    if redis is None:
+        return {"redis": False, "queues": []}
+    queues: list[dict] = []
+    try:
+        names = sorted({key.decode().split(":")[1] async for key in redis.scan_iter(match="jobs:*:*", count=200)})
+        for name in names:
+            live = 0
+            for instance in await redis.smembers(f"jobs:{name}:instances"):
+                owner = instance.decode() if isinstance(instance, bytes) else str(instance)
+                live += int(bool(await redis.exists(f"jobs:{name}:hb:{owner}")))
+            queues.append({
+                "queue": name,
+                "ready": await redis.llen(f"jobs:{name}:ready"),
+                "delayed": await redis.zcard(f"jobs:{name}:delayed"),
+                "deadParked": await redis.llen(f"jobs:{name}:dead"),
+                "workers": live,
+            })
+    except Exception as exc:  # noqa: BLE001
+        mark_down(exc)
+        return {"redis": False, "queues": queues}
+    return {"redis": True, "timestamp": datetime.now(timezone.utc).isoformat(), "queues": queues}

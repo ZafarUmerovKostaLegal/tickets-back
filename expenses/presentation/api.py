@@ -15,6 +15,10 @@ from infrastructure.repositories import ExpenseRepository, seed_reference_data
 from infrastructure.schema_patches import REGISTERED_EXPENSE_SCHEMA_PATCHES
 from presentation.routes import cash, expense_email_action, expenses, health, reference, reimbursed_feed
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 _log = logging.getLogger("expenses.startup")
 
 

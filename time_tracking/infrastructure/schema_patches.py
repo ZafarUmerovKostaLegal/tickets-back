@@ -1483,6 +1483,11 @@ async def apply_invoice_pdf_files_patch(conn: AsyncConnection) -> None:
     )
 
 
+async def apply_invoice_bank_commission_patch(conn: AsyncConnection) -> None:
+    """Bank fee kept for accounting next to an invoice; only adds a nullable column."""
+    await add_columns_if_missing(conn, "time_tracking_invoices", ("bank_commission NUMERIC(18, 4)",))
+
+
 REGISTERED_SCHEMA_PATCHES: tuple[tuple[str, object], ...] = (
     ("team_workload", apply_team_workload_schema_patch),
     ("time_manager_clients", apply_time_manager_clients_schema_patch),
@@ -1530,5 +1535,6 @@ REGISTERED_SCHEMA_PATCHES: tuple[tuple[str, object], ...] = (
     ("time_entries_active_partial_indexes", apply_time_entries_active_partial_indexes_patch),
     ("invoice_registry_usd", apply_invoice_registry_usd_patch),
     ("invoice_pdf_files", apply_invoice_pdf_files_patch),
+    ("invoice_bank_commission", apply_invoice_bank_commission_patch),
 )
 

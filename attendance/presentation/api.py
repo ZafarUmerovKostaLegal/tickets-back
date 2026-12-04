@@ -14,6 +14,10 @@ from infrastructure import models  # noqa: F401
 from infrastructure.ingest_poller import start_backfill_background, start_ingest_poller, stop_ingest_poller
 from presentation.routes import health, hikvision, ingest, settings
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 logger = logging.getLogger(__name__)
 
 

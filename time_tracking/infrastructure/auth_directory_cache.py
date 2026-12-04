@@ -9,14 +9,27 @@ import hashlib
 import time
 from typing import Any
 
+from backend_common.shared_generation import SharedGeneration
+
 
 class _TTLStore:
-    def __init__(self, *, ttl: float, max_entries: int = 64) -> None:
+    def __init__(self, *, ttl: float, max_entries: int = 64, name: str = "") -> None:
         self._ttl = ttl
         self._max = max_entries
         self._data: dict[str, tuple[Any, float]] = {}
+        self._gen = SharedGeneration(f"time_tracking:{name}") if name else None
+        self._seen = self._gen.current() if self._gen else None
+
+    def _sync(self) -> None:
+        if self._gen is None:
+            return
+        gen = self._gen.current()
+        if gen != self._seen:
+            self._data.clear()
+            self._seen = gen
 
     def get(self, key: str) -> Any:
+        self._sync()
         entry = self._data.get(key)
         if entry is None:
             return None
@@ -27,6 +40,7 @@ class _TTLStore:
         return value
 
     def set(self, key: str, value: Any) -> None:
+        self._sync()
         if len(self._data) >= self._max:
             now = time.monotonic()
             expired = [k for k, (_, exp) in self._data.items() if now > exp]
@@ -38,13 +52,16 @@ class _TTLStore:
 
     def clear(self) -> None:
         self._data.clear()
+        if self._gen is not None:
+            self._gen.bump()
+            self._seen = self._gen.current()
 
 
 AUTH_USERS_HINTS_CACHE = _TTLStore(ttl=120.0, max_entries=32)
-PARTNERS_BY_PROJECT_CACHE = _TTLStore(ttl=45.0, max_entries=128)
-PENDING_LIST_CACHE = _TTLStore(ttl=25.0, max_entries=256)
-CONFIRMED_LIST_CACHE = _TTLStore(ttl=25.0, max_entries=128)
-BADGE_COUNT_CACHE = _TTLStore(ttl=25.0, max_entries=256)
+PARTNERS_BY_PROJECT_CACHE = _TTLStore(ttl=45.0, max_entries=128, name="partners_by_project")
+PENDING_LIST_CACHE = _TTLStore(ttl=25.0, max_entries=256, name="pending_list")
+CONFIRMED_LIST_CACHE = _TTLStore(ttl=25.0, max_entries=128, name="confirmed_list")
+BADGE_COUNT_CACHE = _TTLStore(ttl=25.0, max_entries=256, name="badge_count")
 
 
 def auth_token_cache_key(authorization: str) -> str:

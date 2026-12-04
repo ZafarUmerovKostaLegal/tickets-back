@@ -5,11 +5,13 @@ from typing import Any
 
 import httpx
 
+from backend_common.jobs import defer, job
 from infrastructure.config import get_settings
 
 _log = logging.getLogger("todos.system_notifications")
 
 
+@job("todos.system_notification")
 async def send_system_notification(
     *,
     recipient_user_id: int,
@@ -55,7 +57,8 @@ async def notify_todo_board_added(
     board_id: int,
     board_title: str,
 ) -> None:
-    await send_system_notification(
+    await defer(
+        "todos.system_notification",
         recipient_user_id=recipient_user_id,
         title="Вас добавили в доску",
         description=f"Пользователь #{actor_user_id} добавил вас в доску «{board_title}».",
@@ -71,7 +74,8 @@ async def notify_todo_board_invited(
     board_id: int,
     board_title: str,
 ) -> None:
-    await send_system_notification(
+    await defer(
+        "todos.system_notification",
         recipient_user_id=recipient_user_id,
         title="Вас пригласили в доску",
         description=f"Пользователь #{actor_user_id} пригласил вас в доску «{board_title}».",
@@ -88,7 +92,8 @@ async def notify_todo_card_assigned(
     card_id: int,
     card_title: str,
 ) -> None:
-    await send_system_notification(
+    await defer(
+        "todos.system_notification",
         recipient_user_id=recipient_user_id,
         title="Вас отметили в задаче",
         description=f"Пользователь #{actor_user_id} добавил вас к задаче «{card_title}».",

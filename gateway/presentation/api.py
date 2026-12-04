@@ -48,6 +48,10 @@ from presentation.routes import (
     file_guard_routes,
 )
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):

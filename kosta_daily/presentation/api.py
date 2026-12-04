@@ -23,6 +23,11 @@ from presentation.routes import (
     secret_santa_routes,
 )
 
+from backend_common.http_pool import install as _install_http_pool
+from backend_common.jobs import start_worker, stop_worker
+
+_install_http_pool()
+
 KOSTA_DAILY_API_PREFIX = "/api/v1/kosta-daily"
 _log = logging.getLogger("kosta_daily.startup")
 
@@ -67,9 +72,11 @@ async def _prepare_database_forever() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     task = asyncio.create_task(_prepare_database_forever(), name="kosta-daily-db-init")
+    start_worker()
     try:
         yield
     finally:
+        await stop_worker()
         task.cancel()
         try:
             await task

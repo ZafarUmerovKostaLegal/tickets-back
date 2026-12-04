@@ -9,6 +9,10 @@ from infrastructure.database import engine, Base
 from sqlalchemy import text
 from presentation.routes import health, ws_notifications, notifications_rest
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

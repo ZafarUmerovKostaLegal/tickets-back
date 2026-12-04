@@ -4,7 +4,8 @@ import logging
 
 import httpx
 
-from infrastructure.config import Settings
+from backend_common.jobs import job
+from infrastructure.config import Settings, get_settings
 
 _log = logging.getLogger(__name__)
 
@@ -90,3 +91,8 @@ async def send_system_notification(
             notification_type,
             last_error,
         )
+
+
+@job("correspondence.system_notification")
+async def _send_system_notification_job(**kwargs) -> None:
+    await send_system_notification(get_settings(), **kwargs)

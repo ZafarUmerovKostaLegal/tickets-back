@@ -23,6 +23,10 @@ from presentation.routes.folder_access import router as folder_access_router
 from presentation.routes.preview import router as preview_router
 from presentation.routes.uploads import purge_stale_uploads, router as uploads_router
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 API_PREFIX = "/api/v1/files"
 
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from backend_common.sqlite_tuning import tune_sqlite
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.pool import StaticPool
@@ -41,6 +42,7 @@ if ":memory:" in _async_url:
     engine_kwargs["poolclass"] = StaticPool
 
 engine = create_async_engine(_async_url, **engine_kwargs)
+tune_sqlite(engine)
 async_session_factory = async_sessionmaker(
     engine,
     class_=AsyncSession,

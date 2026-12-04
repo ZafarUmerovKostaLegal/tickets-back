@@ -9,6 +9,10 @@ from backend_common.cors_origins import resolve_cors_origins
 from infrastructure.database import engine, Base
 from presentation.routes import health, categories, items
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

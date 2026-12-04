@@ -8,3 +8,4 @@ pydantic-settings==2.6.1
 httpx==0.28.1
 python-multipart==0.0.17
 aiosmtplib==3.0.2
+redis==5.2.0

@@ -455,8 +455,14 @@ async def _loop(session_factory) -> None:
 def start(session_factory) -> None:
     global _task, _wake
     if blobs.store.encrypting():
-        _log.warning("file tree mirror is off: files are stored encrypted (BLOB_ENCRYPTION_KEY); clearing the old tree")
-        _task = asyncio.create_task(asyncio.to_thread(clear_tree), name="file-tree-mirror-clear")
+        if os.environ.get("FILE_MANAGER_MIRROR_CLEAR_ON_ENCRYPT", "").strip().lower() in {"1", "true", "yes"}:
+            _log.warning("file tree mirror is off: files are stored encrypted; clearing the old tree as configured")
+            _task = asyncio.create_task(asyncio.to_thread(clear_tree), name="file-tree-mirror-clear")
+        else:
+            _log.warning(
+                "file tree mirror is off: files are stored encrypted (BLOB_ENCRYPTION_KEY). The old readable tree is "
+                "kept untouched; set FILE_MANAGER_MIRROR_CLEAR_ON_ENCRYPT=1 to remove it after checking backups"
+            )
         return
     if not get_settings().mirror_enabled:
         _log.info("file tree mirror is off (FILE_MANAGER_MIRROR_ENABLED)")

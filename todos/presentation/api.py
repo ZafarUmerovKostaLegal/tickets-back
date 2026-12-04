@@ -26,6 +26,11 @@ from infrastructure.repositories import OutlookCalendarTokenRepository
 from infrastructure.schema_patches import REGISTERED_TODO_SCHEMA_PATCHES
 from backend_common.schema_patch_runner import apply_registered_schema_patches
 
+from backend_common.http_pool import install as _install_http_pool
+from backend_common.jobs import start_worker, stop_worker
+
+_install_http_pool()
+
 _log = logging.getLogger(__name__)
 
 
@@ -47,7 +52,9 @@ async def lifespan(app: FastAPI):
                 _log.info("Re-encrypted %s Outlook calendar token row(s) at rest", n)
     except Exception:
         _log.exception("Outlook token re-encrypt on startup failed (non-fatal)")
+    start_worker()
     yield
+    await stop_worker()
 
 
 app = FastAPI(

@@ -100,7 +100,7 @@ def test_safe_names_and_unique_names():
     assert Path(safe_name("../../etc/passwd")).name == safe_name("../../etc/passwd")
 
 
-def test_tree_is_off_and_cleared_when_files_are_encrypted(monkeypatch, tmp_path):
+def test_tree_is_off_and_kept_when_files_are_encrypted_unless_clearing_is_asked(monkeypatch, tmp_path):
     ensure_service_in_path("file_manager")
     import asyncio
     import base64
@@ -113,12 +113,19 @@ def test_tree_is_off_and_cleared_when_files_are_encrypted(monkeypatch, tmp_path)
     (tmp_path / "Acme LLC" / "KL-1" / "contract.pdf").write_bytes(b"plain copy")
     (tmp_path / "README.txt").write_text("tree")
     monkeypatch.setenv("BLOB_ENCRYPTION_KEY", base64.b64encode(bytes(32)).decode())
+    monkeypatch.delenv("FILE_MANAGER_MIRROR_CLEAR_ON_ENCRYPT", raising=False)
 
     async def run():
         mirror.start(None)
-        await mirror._task
+        if mirror._task is not None:
+            await mirror._task
         return await mirror.sync_all(None)
 
+    assert asyncio.run(run())["disabled"] == "encrypted"
+    assert (tmp_path / "Acme LLC" / "KL-1" / "contract.pdf").read_bytes() == b"plain copy"
+    mirror._task = None
+
+    monkeypatch.setenv("FILE_MANAGER_MIRROR_CLEAR_ON_ENCRYPT", "1")
     assert asyncio.run(run())["disabled"] == "encrypted"
     assert list(tmp_path.iterdir()) == [] and mirror.status()["encrypted"] is True
     mirror._task = None

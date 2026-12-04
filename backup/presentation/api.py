@@ -7,6 +7,10 @@ from backend_common.cors_origins import resolve_cors_origins
 from application.scheduler import maybe_run_on_start, start_scheduler, stop_scheduler
 from presentation.routes import backup_routes, health
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 BACKUP_API_PREFIX = "/api/v1/backup"
 
 

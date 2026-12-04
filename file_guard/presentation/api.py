@@ -9,6 +9,10 @@ from infrastructure.database import Base, engine
 from infrastructure.models import FileGuardEventModel, FileGuardPolicyModel  # noqa: F401
 from presentation.routes import agent, health, journal
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):

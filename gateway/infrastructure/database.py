@@ -10,7 +10,7 @@ def make_async_url(url: str) -> str:
 
 
 _database_url = make_async_url(get_settings().database_url)
-_pool_options = {} if _database_url.startswith("sqlite") else {"pool_size": 2, "max_overflow": 2, "pool_pre_ping": True}
+_pool_options = {} if _database_url.startswith("sqlite") else {"pool_size": 5, "max_overflow": 5, "pool_pre_ping": True, "pool_recycle": 1800}
 
 engine = create_async_engine(_database_url, echo=False, **_pool_options)
 

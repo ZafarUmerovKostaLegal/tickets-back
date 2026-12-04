@@ -20,6 +20,10 @@ from presentation.routes.schedule import router as schedule_router
 from presentation.routes.leave_requests import router as leave_requests_router
 from presentation.routes.manual_entries import router as manual_entries_router
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 _log = logging.getLogger("vacation.startup")
 _STARTUP_RETRIES = 30
 _STARTUP_DELAY_SEC = 2.0

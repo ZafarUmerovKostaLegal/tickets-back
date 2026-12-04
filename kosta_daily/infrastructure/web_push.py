@@ -9,6 +9,8 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend_common.jobs import defer, job, worker_running
+from infrastructure.database import _factory
 from infrastructure.config import get_settings
 from infrastructure.models import ROOM_TYPE_DM
 from infrastructure.repositories import ChatRepository
@@ -235,3 +237,17 @@ async def _deliver(
         await repo.delete_push_subscription_by_endpoint(endpoint)
     if stale:
         await session.commit()
+
+
+@job("kosta_daily.chat_push")
+async def chat_push_job(**kwargs) -> None:
+    async with _factory()() as session:
+        await deliver_chat_browser_push(session, **kwargs)
+
+
+async def queue_chat_browser_push(session: AsyncSession, **kwargs) -> None:
+    """Request path: hand the push to the job worker (the message is already saved); without a worker deliver now."""
+    if worker_running():
+        await defer("kosta_daily.chat_push", **kwargs)
+    else:
+        await deliver_chat_browser_push(session, **kwargs)

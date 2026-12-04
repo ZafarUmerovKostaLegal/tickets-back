@@ -11,6 +11,10 @@ from infrastructure.models import InternalExtensionModel  # noqa: F401
 from infrastructure.seed_internal_extensions import DEFAULT_INTERNAL_EXTENSIONS
 from presentation.routes import client_contacts, colleagues, health, internal_extensions
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 CONTACTS_API_PREFIX = "/api/v1/contacts"
 
 

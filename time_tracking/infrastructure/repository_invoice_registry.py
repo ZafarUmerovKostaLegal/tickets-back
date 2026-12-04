@@ -327,7 +327,8 @@ class InvoiceRegistryRepository:
                 "dueOrPayment": inv.due_date.isoformat() if inv.due_date else "",
                 "clientNumber": inv.invoice_number or "",
                 "statusNote": _system_status(inv),
-                "advanceFee": "",
+                "advanceFee": _money_cell(paid) if paid and float(paid) > 0.009 else "",
+                "bankCommission": _money_cell(inv.bank_commission) if inv.bank_commission is not None else "",
                 "balance": _money_cell(balance) if balance > 0.009 else "",
             })
         return out

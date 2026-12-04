@@ -9,6 +9,10 @@ from infrastructure.config import get_settings
 from infrastructure.database import Base, engine
 from infrastructure import models as _models  # noqa: F401
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):

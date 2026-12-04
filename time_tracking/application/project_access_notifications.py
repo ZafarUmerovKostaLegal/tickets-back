@@ -5,6 +5,7 @@ import logging
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend_common.jobs import defer, job, worker_running
 from application.auth_user_pii import fetch_auth_pii_by_ids, hydrate_tt_user
 from application.manual_tt_users import MANUAL_TT_USER_EMAIL_DOMAIN
 from infrastructure.config import Settings, get_settings
@@ -84,7 +85,29 @@ async def run_project_access_added_notifications_safe(
     project_ids: list[str],
     settings: Settings | None = None,
 ) -> None:
-    cfg = settings or get_settings()
+    """Mail the user about new project access. Called after the commit: with a job worker the mail goes to the
+    queue and the request answers at once; otherwise it is sent right here, as before."""
+    if settings is None and worker_running():
+        await defer("time_tracking.project_access_mail", auth_user_id=auth_user_id, project_ids=list(project_ids))
+        return
+    await _run_safe(session, settings or get_settings(), auth_user_id=auth_user_id, project_ids=project_ids)
+
+
+@job("time_tracking.project_access_mail")
+async def _project_access_mail_job(*, auth_user_id: int, project_ids: list[str]) -> None:
+    from infrastructure.database import async_session_factory
+
+    async with async_session_factory() as session:
+        await _run_safe(session, get_settings(), auth_user_id=auth_user_id, project_ids=project_ids)
+
+
+async def _run_safe(
+    session: AsyncSession,
+    cfg: Settings,
+    *,
+    auth_user_id: int,
+    project_ids: list[str],
+) -> None:
     try:
         await asyncio.wait_for(
             _notify_user_added_to_projects(

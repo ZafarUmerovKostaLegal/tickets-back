@@ -13,6 +13,11 @@ from presentation.routes.drive_uploads import purge_stale_drive_uploads, router 
 from presentation.routes.tasks import router as tasks_router
 from presentation.routes.teams import router as teams_router
 
+from backend_common.http_pool import install as _install_http_pool
+from backend_common.jobs import start_worker, stop_worker
+
+_install_http_pool()
+
 
 def _ensure_task_columns(sync_conn) -> None:
     boolean = "0" if sync_conn.dialect.name == "sqlite" else "FALSE"
@@ -128,7 +133,9 @@ async def lifespan(_: FastAPI):
         await conn.run_sync(_ensure_drive_columns)
     async with async_session_factory() as session:
         await purge_stale_drive_uploads(session)
+    start_worker()
     yield
+    await stop_worker()
 
 
 app = FastAPI(

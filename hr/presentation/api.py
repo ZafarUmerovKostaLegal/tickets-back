@@ -9,6 +9,10 @@ from infrastructure import models as _models  # noqa: F401
 from presentation.routes.accounting_settings import router as accounting_settings_router
 from presentation.routes.personnel import router as personnel_router
 
+from backend_common.http_pool import install as _install_http_pool
+
+_install_http_pool()
+
 
 def _adopt_legacy_media() -> None:
     """Keep photos that were written to the old container path before the data volume."""

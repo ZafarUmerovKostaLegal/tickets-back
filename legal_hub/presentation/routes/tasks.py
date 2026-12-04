@@ -6,14 +6,14 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 
+from backend_common.jobs import defer
 from backend_common.media_response import stored_file_headers
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.task_mail import notify_assignee
+from application.task_mail import public_actor
 from application.views import TASK_PRIORITIES, TASK_STATUSES, TASK_VIEWS, task_in_view
-from infrastructure.config import get_settings
 from infrastructure.database import get_session
 from infrastructure.models import (
     LegalHubTaskCheckModel,
@@ -332,11 +332,11 @@ async def create_task(
     ))
     await session.commit()
     await session.refresh(row)
-    await notify_assignee(
-        get_settings(),
+    await defer(
+        "legal_hub.notify_assignee",
         authorization=str(user.get("authorization") or ""),
         assignee_user_id=assignee,
-        actor=user,
+        actor=public_actor(user),
         title=row.title,
         project=row.project_label,
         due_on=row.due_on.isoformat() if row.due_on else None,
@@ -567,11 +567,11 @@ async def patch_task(
     await session.commit()
     await session.refresh(row)
     if body.notifyReview and row.reviewer_user_id is not None:
-        await notify_assignee(
-            get_settings(),
+        await defer(
+            "legal_hub.notify_assignee",
             authorization=str(user.get("authorization") or ""),
             assignee_user_id=row.reviewer_user_id,
-            actor=user,
+            actor=public_actor(user),
             title=row.title,
             project=row.project_label,
             due_on=row.due_on.isoformat() if row.due_on else None,
@@ -587,11 +587,11 @@ async def patch_task(
         recipients.discard(_user_id(user))
         recipients.discard(0)
         for recipient in recipients:
-            await notify_assignee(
-                get_settings(),
+            await defer(
+                "legal_hub.notify_assignee",
                 authorization=str(user.get("authorization") or ""),
                 assignee_user_id=recipient,
-                actor=user,
+                actor=public_actor(user),
                 title=row.title,
                 project=row.project_label,
                 due_on=summary or None,
@@ -645,11 +645,11 @@ async def add_comment(
     recipients = {row.assignee_user_id, row.created_by_user_id}
     recipients.discard(_user_id(user))
     for recipient in recipients:
-        await notify_assignee(
-            get_settings(),
+        await defer(
+            "legal_hub.notify_assignee",
             authorization=str(user.get("authorization") or ""),
             assignee_user_id=recipient,
-            actor=user,
+            actor=public_actor(user),
             title=row.title,
             project=row.project_label,
             due_on=None,
@@ -965,11 +965,11 @@ async def task_action(
     await session.commit()
     await session.refresh(row)
     if notify_user and notify_user != uid:
-        await notify_assignee(
-            get_settings(),
+        await defer(
+            "legal_hub.notify_assignee",
             authorization=str(user.get("authorization") or ""),
             assignee_user_id=notify_user,
-            actor=user,
+            actor=public_actor(user),
             title=row.title,
             project=row.project_label,
             due_on=row.due_on.isoformat() if row.due_on else None,

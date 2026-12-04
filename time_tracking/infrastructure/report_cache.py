@@ -19,6 +19,8 @@ import logging
 import time
 from typing import Any
 
+from backend_common.shared_generation import SharedGeneration
+
 _log = logging.getLogger(__name__)
 
                                                                                
@@ -32,8 +34,17 @@ class _TTLStore:
         self._name = name
         self._ttl = ttl
         self._data: dict[str, tuple[Any, float]] = {}
+        self._gen = SharedGeneration(f"time_tracking:{name}")
+        self._seen = self._gen.current()
+
+    def _sync(self) -> None:
+        gen = self._gen.current()
+        if gen != self._seen:
+            self._data.clear()
+            self._seen = gen
 
     def get(self, key: str) -> Any:
+        self._sync()
         entry = self._data.get(key)
         if entry is None:
             return None
@@ -44,14 +55,19 @@ class _TTLStore:
         return value
 
     def set(self, key: str, value: Any) -> None:
+        self._sync()
         self._data[key] = (value, time.monotonic() + self._ttl)
 
     def delete(self, key: str) -> None:
         self._data.pop(key, None)
+        self._gen.bump()
+        self._seen = self._gen.current()
 
     def clear(self) -> None:
         n = len(self._data)
         self._data.clear()
+        self._gen.bump()
+        self._seen = self._gen.current()
         if n:
             _log.debug("report_cache: cleared %s entries from %s", n, self._name)
 

@@ -43,7 +43,6 @@ def hub(monkeypatch):
 
     monkeypatch.setattr(teams, "_fetch_my_teams", fake_teams)
     monkeypatch.setattr(task_mail, "notify_assignee", no_mail)
-    monkeypatch.setattr(tasks_routes, "notify_assignee", no_mail)
 
     current = {"user": PARTNER}
     loop = asyncio.new_event_loop()

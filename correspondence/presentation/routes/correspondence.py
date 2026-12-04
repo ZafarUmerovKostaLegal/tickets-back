@@ -25,7 +25,8 @@ from application.correspondence_service import (
 )
 from infrastructure.auth_users import fetch_user_by_id, fetch_users_by_ids
 from infrastructure.config import get_settings
-from infrastructure.correspondence_mail import notify_correspondence_mail_safe
+from backend_common.jobs import defer
+from infrastructure.correspondence_mail import notify_correspondence_mail_safe  # noqa: F401 — registers the job
 from infrastructure.database import get_session
 from infrastructure.file_storage import delete_correspondence_storage, resolve_storage_path, save_correspondence_file
 from infrastructure.office_to_pdf import convert_office_bytes_to_pdf, convert_pdf_bytes_to_png, is_office_document
@@ -37,7 +38,7 @@ from infrastructure.models import (
 from infrastructure.download_qr import mint_download_qr
 from infrastructure.download_token import verify_download_token
 from infrastructure.public_card import public_card_headers, render_public_card
-from infrastructure.notify import send_system_notification
+from infrastructure.notify import send_system_notification  # noqa: F401 — registers the job
 from infrastructure.repositories import CorrespondenceRepository
 from presentation.deps import check_manage_role, check_view_role, get_current_user
 from presentation.schemas import (
@@ -456,9 +457,8 @@ async def register_incoming(
     await session.commit()
     row = await repo.get_by_id(doc_id, load_attachments=True)
     assert row is not None
-    settings = get_settings()
-    await send_system_notification(
-        settings,
+    await defer(
+        "correspondence.system_notification",
         recipient_user_id=partner_user_id,
         title="Новое входящее письмо",
         description=(
@@ -467,8 +467,8 @@ async def register_incoming(
         ),
         notification_type="correspondence_incoming",
     )
-    await notify_correspondence_mail_safe(
-        settings,
+    await defer(
+        "correspondence.mail",
         authorization=authorization,
         recipient_user_id=partner_user_id,
         kind="incoming",
@@ -620,9 +620,8 @@ async def submit_outgoing_for_review(
     await session.commit()
     row = await repo.get_by_id(document_id, load_attachments=True)
     assert row is not None
-    settings = get_settings()
-    await send_system_notification(
-        settings,
+    await defer(
+        "correspondence.system_notification",
         recipient_user_id=body.partner_user_id,
         title="Исходящее письмо на согласовании",
         description=(
@@ -631,8 +630,8 @@ async def submit_outgoing_for_review(
         ),
         notification_type="correspondence_review",
     )
-    await notify_correspondence_mail_safe(
-        settings,
+    await defer(
+        "correspondence.mail",
         authorization=authorization,
         recipient_user_id=body.partner_user_id,
         kind="review",
@@ -673,9 +672,8 @@ async def approve_outgoing(
     await session.commit()
     row = await repo.get_by_id(document_id, load_attachments=True)
     assert row is not None
-    settings = get_settings()
-    await send_system_notification(
-        settings,
+    await defer(
+        "correspondence.system_notification",
         recipient_user_id=row.responsible_user_id,
         title="Письмо одобрено — загрузите подписанный скан",
         description=(
@@ -684,8 +682,8 @@ async def approve_outgoing(
         ),
         notification_type="correspondence_registered",
     )
-    await notify_correspondence_mail_safe(
-        settings,
+    await defer(
+        "correspondence.mail",
         authorization=authorization,
         recipient_user_id=row.responsible_user_id,
         kind="approved",
@@ -725,9 +723,8 @@ async def reject_outgoing(
     await session.commit()
     row = await repo.get_by_id(document_id, load_attachments=True)
     assert row is not None
-    settings = get_settings()
-    await send_system_notification(
-        settings,
+    await defer(
+        "correspondence.system_notification",
         recipient_user_id=row.responsible_user_id,
         title="Исходящее письмо отклонено",
         description=(
@@ -735,8 +732,8 @@ async def reject_outgoing(
         ),
         notification_type="correspondence_rejected",
     )
-    await notify_correspondence_mail_safe(
-        settings,
+    await defer(
+        "correspondence.mail",
         authorization=authorization,
         recipient_user_id=row.responsible_user_id,
         kind="rejected",
@@ -773,10 +770,9 @@ async def acknowledge_incoming(
     await session.commit()
     row = await repo.get_by_id(document_id, load_attachments=True)
     assert row is not None
-    settings = get_settings()
     if row.responsible_user_id and row.responsible_user_id != int(user["id"]):
-        await send_system_notification(
-            settings,
+        await defer(
+            "correspondence.system_notification",
             recipient_user_id=row.responsible_user_id,
             title="Входящее письмо получено партнёром",
             description=(
@@ -948,8 +944,8 @@ async def create_document_comment(
     preview = text if len(text) <= 160 else f"{text[:157]}…"
     label = row.registry_number or row.subject or "документ"
     for recipient_id in notify_ids:
-        await send_system_notification(
-            settings,
+        await defer(
+            "correspondence.system_notification",
             recipient_user_id=recipient_id,
             title="Новый комментарий",
             description=f"«{label}»: {preview}",
@@ -1010,9 +1006,8 @@ async def upload_attachment(
     assert row is not None
 
     if completed_signature:
-        settings = get_settings()
-        await send_system_notification(
-            settings,
+        await defer(
+            "correspondence.system_notification",
             recipient_user_id=row.responsible_user_id,
             title="Подписанный скан загружен",
             description=(
@@ -1022,8 +1017,8 @@ async def upload_attachment(
             notification_type="correspondence_signed",
         )
         if row.partner_user_id:
-            await send_system_notification(
-                settings,
+            await defer(
+                "correspondence.system_notification",
                 recipient_user_id=int(row.partner_user_id),
                 title="Подписанный скан загружен",
                 description=(
@@ -1032,8 +1027,8 @@ async def upload_attachment(
                 ),
                 notification_type="correspondence_signed",
             )
-            await notify_correspondence_mail_safe(
-                settings,
+            await defer(
+                "correspondence.mail",
                 authorization=authorization,
                 recipient_user_id=int(row.partner_user_id),
                 kind="signed",

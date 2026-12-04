@@ -106,6 +106,8 @@ services:
         condition: service_started
       file_guard:
         condition: service_started
+      redis:
+        condition: service_started
 
   contacts:
     build:
@@ -116,6 +118,7 @@ services:
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
       - TIME_TRACKING_SERVICE_URL=${TIME_TRACKING_SERVICE_URL:-http://time_tracking:1241}
       - DATABASE_URL=${CONTACTS_DATABASE_URL:-sqlite+aiosqlite:///./data/contacts.db}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - contacts_data:/app/data
     healthcheck:
@@ -129,6 +132,8 @@ services:
         condition: service_healthy
       time_tracking:
         condition: service_started
+      redis:
+        condition: service_started
 
   hr:
     build:
@@ -140,6 +145,7 @@ services:
       - AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
       - DATABASE_URL=${HR_DATABASE_URL:-sqlite+aiosqlite:///./data/hr.db}
       - MEDIA_PATH=/app/data/media
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - hr_data:/app/data
     healthcheck:
@@ -151,6 +157,8 @@ services:
     depends_on:
       auth:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   legal_hub:
     build:
@@ -172,6 +180,7 @@ services:
       - NOTIFICATION_PUSH_URL=${NOTIFICATION_PUSH_URL:-http://gateway:1234/api/v1/notifications/system}
       - NOTIFICATIONS_SERVICE_URL=${NOTIFICATIONS_SERVICE_URL:-http://notifications:1237}
       - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - legal_hub_data:/app/data
     healthcheck:
@@ -183,6 +192,8 @@ services:
     depends_on:
       auth:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   file_manager:
     build:
@@ -199,6 +210,7 @@ services:
       - AZURE_TENANT_ID=${AZURE_TENANT_ID:-}
       - AZURE_CLIENT_ID=${AZURE_CLIENT_ID:-}
       - AZURE_CLIENT_SECRET=${AZURE_CLIENT_SECRET:-}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - file_manager_data:/app/data
     healthcheck:
@@ -211,6 +223,8 @@ services:
       auth:
         condition: service_healthy
       time_tracking:
+        condition: service_started
+      redis:
         condition: service_started
 
   kosta_daily:
@@ -229,6 +243,7 @@ services:
       - CHAT_VAPID_SUBJECT=${CHAT_VAPID_SUBJECT:-mailto:notifications@kostalegal.com}
       - MEDIA_PATH=${MEDIA_PATH:-/app/media}
       - MAX_FILE_BYTES=${CHAT_MAX_FILE_BYTES:-15728640}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - media_storage:/app/media
     healthcheck:
@@ -240,6 +255,8 @@ services:
     depends_on:
       chat_db:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   correspondence:
     build:
@@ -275,6 +292,7 @@ services:
       - EXPENSE_EMAIL_ACTION_SECRET=${EXPENSE_EMAIL_ACTION_SECRET:-}
       - CORRESPONDENCE_DOWNLOAD_TOKEN_TTL_SECONDS=${CORRESPONDENCE_DOWNLOAD_TOKEN_TTL_SECONDS:-604800}
       - LOG_LEVEL=${CORRESPONDENCE_LOG_LEVEL:-info}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - media_storage:/app/media
     healthcheck:
@@ -287,6 +305,8 @@ services:
       correspondence_db:
         condition: service_healthy
       auth:
+        condition: service_started
+      redis:
         condition: service_started
 
   correspondence_db:
@@ -386,6 +406,7 @@ services:
       - AZURE_TENANT_ID=${AZURE_TENANT_ID:-}
       - AZURE_CLIENT_ID=${AZURE_CLIENT_ID:-}
       - AZURE_CLIENT_SECRET=${AZURE_CLIENT_SECRET:-}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - media_storage:/app/media
     healthcheck:
@@ -399,6 +420,8 @@ services:
         condition: service_healthy
       auth:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   call_schedule_db:
     image: postgres:16-alpine
@@ -457,6 +480,7 @@ services:
       - DATABASE_URL=${TICKETS_DATABASE_URL:-postgresql://tickets:tickets@tickets_db:5432/kosta_tickets}
       - MEDIA_PATH=${MEDIA_PATH:-/app/media}
       - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - media_storage:/app/media
     healthcheck:
@@ -468,6 +492,8 @@ services:
     depends_on:
       tickets_db:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   tickets_db:
     image: postgres:16-alpine
@@ -511,6 +537,7 @@ services:
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
       - AUTH_MAX_CONCURRENT_SESSIONS=${AUTH_MAX_CONCURRENT_SESSIONS:-0}
       - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     healthcheck:
       test: [ "CMD-SHELL", "curl -sf http://localhost:1236/health || exit 1" ]
       interval: 10s
@@ -520,6 +547,8 @@ services:
     depends_on:
       users_db:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   notifications:
     build:
@@ -531,6 +560,7 @@ services:
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
       - MEDIA_PATH=${MEDIA_PATH:-/app/media}
       - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - media_storage:/app/media
     healthcheck:
@@ -542,6 +572,8 @@ services:
     depends_on:
       notifications_db:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   notifications_db:
     image: postgres:16-alpine
@@ -567,6 +599,7 @@ services:
     environment:
       - DATABASE_URL=${INVENTORY_DATABASE_URL:-postgresql://inventory:inventory@inventory_db:5432/kosta_inventory}
       - MEDIA_PATH=${MEDIA_PATH:-/app/media}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - media_storage:/app/media
     healthcheck:
@@ -578,6 +611,8 @@ services:
     depends_on:
       inventory_db:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   inventory_db:
     image: postgres:16-alpine
@@ -615,6 +650,7 @@ services:
       - ATTENDANCE_INGEST_MAX_RECORDS_PER_DEVICE=${ATTENDANCE_INGEST_MAX_RECORDS_PER_DEVICE:-10000}
       - ATTENDANCE_BACKFILL_FROM=${ATTENDANCE_BACKFILL_FROM:-}
       - ATTENDANCE_BACKFILL_TO=${ATTENDANCE_BACKFILL_TO:-}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - media_storage:/app/media
     healthcheck:
@@ -626,6 +662,8 @@ services:
     depends_on:
       attendance_db:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   attendance_db:
     image: postgres:16-alpine
@@ -661,6 +699,7 @@ services:
       - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET:-}
       - MICROSOFT_REDIRECT_URI=${MICROSOFT_REDIRECT_URI:-}
       - CALENDAR_CONNECTED_REDIRECT_URL=${CALENDAR_CONNECTED_REDIRECT_URL:-}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     healthcheck:
       test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1240/health\", timeout=3)"' ]
       interval: 10s
@@ -674,6 +713,8 @@ services:
         condition: service_healthy
       auth:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   todos_db:
     image: postgres:16-alpine
@@ -714,6 +755,7 @@ services:
       - TT_INVOICE_SENT_NOTIFY_TO=${TT_INVOICE_SENT_NOTIFY_TO:-oidrisova@kostalegal.com}
       - NOTIFICATION_PUSH_URL=${NOTIFICATION_PUSH_URL:-http://gateway:1234/api/v1/notifications/system}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     healthcheck:
       test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1241/health\", timeout=3)"' ]
       interval: 10s
@@ -723,6 +765,8 @@ services:
     depends_on:
       time_tracking_db:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   redis:
     image: redis:7-alpine
@@ -837,6 +881,7 @@ services:
       - NOTIFICATION_PUSH_URL=${NOTIFICATION_PUSH_URL:-http://gateway:1234/api/v1/notifications/system}
       - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
       - EXPENSE_AUTH_BEARER_FOR_AUTHOR_EMAIL=${EXPENSE_AUTH_BEARER_FOR_AUTHOR_EMAIL:-}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - media_storage:/app/media
     healthcheck:
@@ -848,6 +893,8 @@ services:
     depends_on:
       expenses_db:
         condition: service_healthy
+      redis:
+        condition: service_started
 
   expenses_db:
     image: postgres:16-alpine
@@ -895,6 +942,7 @@ services:
       - VACATION_MIN_CONTINUOUS_DAYS=${VACATION_MIN_CONTINUOUS_DAYS:-14}
       - VACATION_MANAGING_PARTNER_EMAIL=${VACATION_MANAGING_PARTNER_EMAIL:-aakhmadjonov@kostalegal.com}
       - VACATION_MANAGING_PARTNER_NAME=${VACATION_MANAGING_PARTNER_NAME:-Azizbek Akhmadjonov}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - media_storage:/app/media
     healthcheck:
@@ -907,6 +955,8 @@ services:
       vacation_db:
         condition: service_healthy
       auth:
+        condition: service_started
+      redis:
         condition: service_started
 
   vacation_db:
@@ -938,6 +988,7 @@ services:
       - FILE_GUARD_NOTIFY_EMAILS=${FILE_GUARD_NOTIFY_EMAILS:-aakhmadjonov@kostalegal.com,zumerov@kostalegal.com}
       - DATABASE_URL=${FILE_GUARD_DATABASE_URL:-sqlite+aiosqlite:///./data/file_guard.db}
       - FILE_GUARD_FILES_DIR=/app/data/files
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - file_guard_data:/app/data
     healthcheck:
@@ -950,6 +1001,8 @@ services:
       auth:
         condition: service_healthy
       notifications:
+        condition: service_started
+      redis:
         condition: service_started
 
 volumes:

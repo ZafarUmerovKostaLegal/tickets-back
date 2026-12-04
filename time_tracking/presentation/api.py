@@ -46,6 +46,12 @@ from presentation.routes import (
     weekly_submissions,
 )
 
+from backend_common.http_pool import install as _install_http_pool
+from backend_common.jobs import start_worker, stop_worker
+from infrastructure import invoice_issued_notify as _invoice_jobs  # noqa: F401 — registers queued jobs
+
+_install_http_pool()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -58,7 +64,9 @@ async def lifespan(app: FastAPI):
 
         await renormalize_time_entries_to_minute(session)
         await session.commit()
+    start_worker()
     yield
+    await stop_worker()
 
 
 app = FastAPI(

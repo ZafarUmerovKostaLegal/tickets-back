@@ -9,8 +9,9 @@ from typing import Literal, Optional
 
 import aiosmtplib
 
+from backend_common.jobs import job
 from infrastructure.auth_users import fetch_user_by_id
-from infrastructure.config import Settings
+from infrastructure.config import Settings, get_settings
 
 _log = logging.getLogger(__name__)
 _TIMEOUT_SEC = 90.0
@@ -264,3 +265,8 @@ async def notify_correspondence_mail_safe(
             recipient_user_id,
             smtp_status_summary(settings),
         )
+
+
+@job("correspondence.mail")
+async def _notify_correspondence_mail_safe_job(**kwargs) -> None:
+    await notify_correspondence_mail_safe(get_settings(), **kwargs)

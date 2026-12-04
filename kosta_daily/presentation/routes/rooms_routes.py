@@ -11,7 +11,7 @@ from infrastructure.config import get_settings
 from infrastructure.database import get_session
 from infrastructure.file_storage import save_chat_file
 from infrastructure.realtime_push import push_chat_event
-from infrastructure.web_push import deliver_chat_browser_push
+from infrastructure.web_push import queue_chat_browser_push
 from infrastructure.repositories import MUTE_FOREVER, ChatRepository
 from presentation.dependencies import get_current_user_id
 from presentation.schemas import (
@@ -360,7 +360,7 @@ async def post_message(
         event="message",
         payload={"message": out.model_dump(by_alias=True, mode="json")},
     )
-    await deliver_chat_browser_push(
+    await queue_chat_browser_push(
         session,
         room_id=room_id,
         author_user_id=user_id,
@@ -428,7 +428,7 @@ async def post_message_with_file(
         event="message",
         payload={"message": out.model_dump(by_alias=True, mode="json")},
     )
-    await deliver_chat_browser_push(
+    await queue_chat_browser_push(
         session,
         room_id=room_id,
         author_user_id=user_id,
