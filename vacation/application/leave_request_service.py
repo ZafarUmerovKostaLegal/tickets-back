@@ -83,6 +83,7 @@ async def create_leave_request(
     date_from: date,
     date_to: date,
     reason: str | None,
+    enforce_split_rules: bool = True,
 ) -> LeaveRequest:
     if kind_code not in REQUESTABLE_KIND_CODES:
         raise ValueError("Недопустимый вид отсутствия")
@@ -111,6 +112,7 @@ async def create_leave_request(
             date_to=date_to,
             days_count=days,
             balances_by_year=balances,
+            enforce_split_rules=enforce_split_rules,
         )
 
     now = _utc_now()

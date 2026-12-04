@@ -15,6 +15,8 @@ from infrastructure.orm_base import Base
 OFFICE = AuthUser(id=5, email="om@kostalegal.com", display_name="Office Manager", picture=None, role="Офис-менеджер", position=None, is_archived=False)
 LAWYER = AuthUser(id=11, email="anna@kostalegal.com", display_name="Anna", picture=None, role="Сотрудник", position="Associate", is_archived=False)
 PARTNER = AuthUser(id=7, email="p@kostalegal.com", display_name="Partner P", picture=None, role="Партнёр", position=None, is_archived=False)
+ADMIN = AuthUser(id=3, email="admin@kostalegal.com", display_name="Admin A", picture=None, role="Администратор", position=None, is_archived=False)
+GONE = AuthUser(id=12, email="gone@kostalegal.com", display_name="Gone", picture=None, role="Сотрудник", position=None, is_archived=True)
 DRIVER = 2_000_000_015  # time-tracking user created by hand: no portal account
 
 
@@ -38,8 +40,8 @@ def api(monkeypatch):
         async with factory() as s:
             yield s
 
-    async def partner_lookup(_uid, _auth):
-        return PARTNER
+    async def partner_lookup(uid, _auth):
+        return {LAWYER.id: LAWYER, GONE.id: GONE, PARTNER.id: PARTNER}.get(int(uid))
 
     async def no_pdf(_session, _req):
         return b"%PDF"
@@ -88,7 +90,7 @@ def test_schedule_manager_files_a_request_for_staff_without_an_account(api):
 
     # A lawyer may not file for others, and nobody files for a colleague who has an account.
     assert call("POST", "/leave-requests", LAWYER, json=_body(employeeUserId=DRIVER)).status_code == 403
-    assert call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=LAWYER.id)).status_code == 400
+    assert call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=LAWYER.id)).status_code == 403
     unknown = call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=DRIVER + 1))
     assert unknown.status_code == 404
     named = call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=DRIVER + 1, employeeFullName="Guard G"))
@@ -123,3 +125,48 @@ def test_approved_request_lands_in_the_staff_member_schedule_row(api):
     assert len(rows) == 1 and rows[0].full_name == "Rustam Driver"  # the existing row, not a duplicate
     assert sorted(d.absence_on.isoformat() for d in days) == ["2026-07-01", "2026-07-02"]
     assert all(d.employee_id == rows[0].id for d in days)
+
+
+def _annual(date_from, date_to, **extra):
+    return {"kind": "annual_vacation", "dateFrom": date_from, "dateTo": date_to, "partnerUserId": PARTNER.id, **extra}
+
+
+@pytest.mark.parametrize("filer", [ADMIN, PARTNER], ids=["admin", "partner"])
+def test_admin_and_partner_file_any_length_for_an_employee_with_an_account(api, filer):
+    call, _factory, _loop = api
+
+    short = call("POST", "/leave-requests", filer, json=_annual("2026-03-02", "2026-03-04", employeeUserId=LAWYER.id))
+    assert short.status_code == 201, short.text
+    req = short.json()
+    assert req["employeeUserId"] == LAWYER.id and req["employeeFullName"] == "Anna"
+    assert req["filedByUserId"] == filer.id and req["daysCount"] == 3
+
+    # No "7 flexible days before 14 continuous" rule for them: more short parts are fine within the balance.
+    for start, end in (("2026-04-06", "2026-04-10"), ("2026-05-04", "2026-05-08"), ("2026-06-01", "2026-06-05")):
+        assert call("POST", "/leave-requests", filer, json=_annual(start, end, employeeUserId=LAWYER.id)).status_code == 201
+
+    balance = call("GET", "/leave-balance?year=2026&employeeUserId=11", filer).json()
+    assert balance["entitledDays"] == 21 and balance["employeeUserId"] == LAWYER.id
+    assert balance["remainingDays"] == 21 - 18
+
+    over = call("POST", "/leave-requests", filer, json=_annual("2026-07-01", "2026-07-04", employeeUserId=LAWYER.id))
+    assert over.status_code == 400 and "Недостаточно дней" in over.json()["detail"]
+    assert call("POST", "/leave-requests", filer, json=_annual("2026-07-01", "2026-07-03", employeeUserId=LAWYER.id)).status_code == 201
+
+    # The employee sees the request filed for them and may withdraw it.
+    mine = call("GET", "/leave-requests?scope=mine", LAWYER).json()["items"]
+    assert req["id"] in [r["id"] for r in mine]
+    assert call("POST", f"/leave-requests/{req['id']}/withdraw", LAWYER, json={}).status_code == 200
+
+
+def test_split_rules_still_apply_to_the_employee_themself_and_limits_hold(api):
+    call, _factory, _loop = api
+    assert call("POST", "/leave-requests", LAWYER, json=_annual("2026-03-02", "2026-03-06")).status_code == 201
+    second = call("POST", "/leave-requests", LAWYER, json=_annual("2026-04-06", "2026-04-10"))
+    assert second.status_code == 400 and "Дробный" in second.json()["detail"]
+
+    assert call("GET", "/leave-balance?employeeUserId=7", LAWYER).status_code == 403
+    assert call("GET", "/leave-balance?employeeUserId=11", OFFICE).status_code == 403
+    assert call("GET", f"/leave-balance?employeeUserId={DRIVER}", OFFICE).status_code == 200
+    assert call("POST", "/leave-requests", ADMIN, json=_annual("2026-03-02", "2026-03-04", employeeUserId=GONE.id)).status_code == 400
+    assert call("POST", "/leave-requests", ADMIN, json=_annual("2026-03-02", "2026-03-04", employeeUserId=999)).status_code == 404

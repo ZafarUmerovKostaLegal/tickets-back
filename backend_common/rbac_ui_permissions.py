@@ -99,6 +99,9 @@ VACATION_MANAGE_SCHEDULE: frozenset[str] = frozenset(
     }
 )
 
+# Who may file a leave request on behalf of any employee (with or without a portal account).
+VACATION_FILE_FOR_ANY: frozenset[str] = frozenset({MAIN_ADMIN, ADMIN, PARTNER})
+
 EXPENSES_VIEW: frozenset[str] = frozenset(
     {
         MAIN_ADMIN,

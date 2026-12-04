@@ -1,6 +1,6 @@
 """Annual vacation balance and legislation rules (calendar days).
 
-Default entitlement: 28 calendar days/year (configurable).
+Default entitlement: 21 calendar days/year (VACATION_ANNUAL_ENTITLED_DAYS).
 
 Rules for annual paid leave:
 - Up to `flexible_annual_days` (default 7) may be taken in short parts
@@ -272,6 +272,7 @@ def validate_annual_vacation_request(
     date_to: date,
     days_count: int,
     balances_by_year: dict[int, VacationBalance],
+    enforce_split_rules: bool = True,
 ) -> None:
     """Raise ValueError with a clear Russian message if rules are violated.
 
@@ -300,6 +301,9 @@ def validate_annual_vacation_request(
                 "Дни сверх остатка не оформляются как ежегодный оплачиваемый отпуск "
                 "и автоматически в неоплачиваемый не переводятся — сократите период."
             )
+
+    if not enforce_split_rules:
+        return
 
     primary_year = date_from.year
     bal0 = balances_by_year[primary_year]

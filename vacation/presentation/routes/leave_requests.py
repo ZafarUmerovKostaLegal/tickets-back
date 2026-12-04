@@ -16,7 +16,7 @@ from application.kind_legend import (
     REQUESTABLE_KIND_CODES,
 )
 from backend_common.media_path import safe_media_path
-from backend_common.rbac_ui_permissions import VACATION_MANAGE_SCHEDULE, role_in_set
+from backend_common.rbac_ui_permissions import VACATION_FILE_FOR_ANY, VACATION_MANAGE_SCHEDULE, role_in_set
 from backend_common.tt_position_access import position_has_tt_full_ops_no_reports
 from application.leave_request_service import (
     apply_final_decision,
@@ -71,6 +71,11 @@ def _is_without_account(user_id: int) -> bool:
 
 def _manages_schedule(user: AuthUser) -> bool:
     return role_in_set((user.role or "").strip(), VACATION_MANAGE_SCHEDULE) or position_has_tt_full_ops_no_reports(user.position)
+
+
+def _files_for_anyone(user: AuthUser) -> bool:
+    """Administrators and partners file leave requests on behalf of any employee, of any length within the balance."""
+    return role_in_set((user.role or "").strip(), VACATION_FILE_FOR_ANY)
 
 
 def _can_act_for(req: LeaveRequest, user: AuthUser) -> bool:
@@ -178,7 +183,7 @@ class CreateLeaveRequestBody(BaseModel):
     date_to: date = Field(..., alias="dateTo")
     partner_user_id: int = Field(..., alias="partnerUserId")
     reason: str | None = Field(None, max_length=4000)
-    employee_user_id: int | None = Field(None, alias="employeeUserId", description="Сотрудник без учётки, за которого подаётся заявка")
+    employee_user_id: int | None = Field(None, alias="employeeUserId", description="Сотрудник, за которого подаётся заявка (администратор/партнёр — любой; офис-менеджер — без учётки)")
     employee_full_name: str | None = Field(None, alias="employeeFullName", max_length=500)
     employee_position: str | None = Field(None, alias="employeePosition", max_length=300)
 
@@ -272,12 +277,19 @@ async def get_leave_kinds():
 @router.get("/leave-balance", response_model=VacationBalanceOut)
 async def get_leave_balance(
     year: int | None = Query(None, ge=2000, le=2100, description="Год учёта; по умолчанию текущий"),
+    employee_user_id: int | None = Query(None, alias="employeeUserId", ge=1, description="Чужой остаток — для подачи заявки за сотрудника"),
     employee: AuthUser = Depends(get_current_employee),
     session: AsyncSession = Depends(get_session),
 ):
     """Положенные / использованные / остаток дней ежегодного отпуска и статус обязательных 14 дней."""
     y = int(year) if year is not None else date.today().year
-    bal = await get_vacation_balance(session, employee_user_id=employee.id, year=y)
+    subject_id = employee.id
+    if employee_user_id is not None and employee_user_id != employee.id:
+        allowed = _files_for_anyone(employee) or (_manages_schedule(employee) and _is_without_account(employee_user_id))
+        if not allowed:
+            raise HTTPException(status_code=403, detail="Нет прав смотреть остаток отпуска другого сотрудника")
+        subject_id = int(employee_user_id)
+    bal = await get_vacation_balance(session, employee_user_id=subject_id, year=y)
     return VacationBalanceOut(
         year=bal.year,
         employee_user_id=bal.employee_user_id,
@@ -331,12 +343,21 @@ async def post_leave_request(
         raise HTTPException(status_code=400, detail="Выбранный пользователь не является партнёром")
     subject = employee
     on_behalf = body.employee_user_id is not None and body.employee_user_id != employee.id
+    for_anyone = on_behalf and _files_for_anyone(employee)
     if on_behalf:
-        if not _manages_schedule(employee):
-            raise HTTPException(status_code=403, detail="Подавать заявки за других могут администраторы, партнёры и офис-менеджеры")
-        if not _is_without_account(body.employee_user_id):
-            raise HTTPException(status_code=400, detail="Сотрудник с учётной записью подаёт заявку сам")
-        subject = await _account_less_employee(session, body)
+        if _is_without_account(body.employee_user_id):
+            if not (_manages_schedule(employee) or for_anyone):
+                raise HTTPException(status_code=403, detail="Подавать заявки за других могут администраторы, партнёры и офис-менеджеры")
+            subject = await _account_less_employee(session, body)
+        else:
+            if not for_anyone:
+                raise HTTPException(status_code=403, detail="Подавать заявку за сотрудника с учётной записью могут только администраторы и партнёры")
+            target = await get_user_public(int(body.employee_user_id), authorization.strip())
+            if target is None:
+                raise HTTPException(status_code=404, detail="Сотрудник не найден")
+            if target.is_archived:
+                raise HTTPException(status_code=400, detail="Сотрудник в архиве — заявку за него подать нельзя")
+            subject = target
     try:
         req = await create_leave_request(
             session,
@@ -346,6 +367,7 @@ async def post_leave_request(
             date_from=body.date_from,
             date_to=body.date_to,
             reason=body.reason,
+            enforce_split_rules=not for_anyone,
         )
         if on_behalf:
             req.filed_by_user_id = employee.id
