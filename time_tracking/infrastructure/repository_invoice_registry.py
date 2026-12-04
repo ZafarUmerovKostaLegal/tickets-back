@@ -302,7 +302,7 @@ class InvoiceRegistryRepository:
             total = inv.total_amount
             paid = inv.amount_paid
             try:
-                balance = float(total or 0) - float(paid or 0)
+                balance = float(total or 0) - float(paid or 0) - float(inv.bank_commission or 0)
             except (TypeError, ValueError):
                 balance = 0
             details = _short_registry_details(inv.internal_note or "")

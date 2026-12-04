@@ -92,6 +92,18 @@ def _compute_totals(
     return disc, tax_amt, total
 
 
+def bank_commission_of(inv: InvoiceModel) -> Decimal:
+    """Bank fee withheld from the client's payment; it counts towards settling the invoice."""
+    raw = getattr(inv, "bank_commission", None)
+    return _money4(raw) if raw is not None else Decimal(0)
+
+
+def invoice_balance(inv: InvoiceModel, paid: Decimal | None = None) -> Decimal:
+    """What the client still owes: total minus payments minus the bank fee."""
+    received = _money4(paid) if paid is not None else _money4(inv.amount_paid or 0)
+    return _money4(inv.total_amount - received - bank_commission_of(inv))
+
+
 def effective_invoice_status(
     inv: InvoiceModel,
     *,
@@ -107,12 +119,12 @@ def effective_invoice_status(
         return "paid"
     if inv.status in _REGISTRY_NOTE_STATUSES:
         return inv.status
-    bal = _money4(inv.total_amount - paid)
+    bal = invoice_balance(inv, paid)
     if inv.total_amount > 0 and bal <= 0:
         return "paid"
     if inv.status == "paid":
         return "paid"
-    if paid > 0 and bal > 0:
+    if (paid > 0 or bank_commission_of(inv) > 0) and bal > 0:
         base = "partial_paid"
     else:
         base = inv.status
@@ -237,11 +249,24 @@ async def _cancel_empty_partner_invoices(
 def _sync_payment_status(inv: InvoiceModel) -> None:
     if inv.status == "canceled" or inv.status == "draft":
         return
-    bal = _money4(inv.total_amount - inv.amount_paid)
+    bal = invoice_balance(inv)
     if inv.total_amount > 0 and bal <= 0:
         inv.status = "paid"
-    elif inv.amount_paid > 0:
+    elif inv.amount_paid > 0 or bank_commission_of(inv) > 0:
         inv.status = "partial_paid"
+
+
+def sync_payment_status(inv: InvoiceModel) -> None:
+    """Recompute paid / partly paid after the bank fee changed. Only plain payment states are touched;
+    draft, canceled and the manual registry statuses stay as they are."""
+    if inv.status not in ("sent", "viewed", "overdue", "partial_paid", "paid"):
+        return
+    if inv.total_amount > 0 and invoice_balance(inv) <= 0:
+        inv.status = "paid"
+    elif _money4(inv.amount_paid or 0) > 0 or bank_commission_of(inv) > 0:
+        inv.status = "partial_paid"
+    elif inv.status in ("partial_paid", "paid"):
+        inv.status = "viewed" if inv.viewed_at is not None else "sent"
 
 
 def format_invoice_total_display(amount: Decimal, currency: str) -> str:
@@ -1773,7 +1798,7 @@ async def register_payment(
         raise HTTPException(status_code=400, detail="Сначала отправьте счёт")
     repo = InvoiceRepository(session)
     inv.amount_paid = _money4(await repo.sum_payments(inv.id))
-    remaining = _money4(inv.total_amount - inv.amount_paid)
+    remaining = invoice_balance(inv)
     if amount is None:
         amt = remaining
     else:
@@ -1803,7 +1828,7 @@ async def register_payment(
     flag_modified(inv, "status")
     inv.updated_at = _now_utc()
     detail: dict[str, Any] = {"amount": str(amt), "paymentId": pid}
-    bal_after = _money4(inv.total_amount - inv.amount_paid)
+    bal_after = invoice_balance(inv)
     doc_url = getattr(inv, "payment_confirmation_document_url", None) or ""
     if inv.total_amount > 0 and bal_after <= 0 and not str(doc_url).strip():
         detail["requiresPaymentConfirmationDocument"] = True
@@ -1948,7 +1973,7 @@ async def apply_registry_status(
         inv = await send_invoice(session, inv, actor_auth_user_id=actor_auth_user_id)
 
     paid = _money4(inv.amount_paid or 0)
-    remaining = _money4(inv.total_amount - paid)
+    remaining = invoice_balance(inv, paid)
     today = date.today()
     repo = InvoiceRepository(session)
 
@@ -2016,10 +2041,10 @@ async def apply_registry_status(
 def _status_before_cancel(inv: InvoiceModel) -> str:
     """Best status to return to: payments first, then send/view marks, otherwise draft."""
     paid = _money4(inv.amount_paid or 0)
-    remaining = _money4(inv.total_amount - paid)
+    remaining = invoice_balance(inv, paid)
     if inv.total_amount > 0 and remaining <= 0:
         return "paid"
-    if paid > 0:
+    if paid > 0 or bank_commission_of(inv) > 0:
         return "partial_paid"
     if inv.viewed_at is not None:
         return "viewed"
@@ -2167,7 +2192,7 @@ def invoice_to_dict(
         else _money4(inv.amount_paid)
     )
     eff = effective_invoice_status(inv, amount_paid_override=amount_paid_override)
-    balance_due_val = _money4(inv.total_amount - paid_display)
+    balance_due_val = invoice_balance(inv, paid_display)
     out: dict[str, Any] = {
         "id": inv.id,
         "clientId": inv.client_id,
@@ -2187,6 +2212,7 @@ def invoice_to_dict(
         "totalAmount": float(inv.total_amount),
         "amountPaid": float(paid_display),
         "balanceDue": float(balance_due_val),
+        "bankCommission": float(bank_commission_of(inv)) if getattr(inv, "bank_commission", None) is not None else None,
                                                                                                  
         "total_amount": float(inv.total_amount),
         "amount_paid": float(paid_display),
@@ -2323,23 +2349,26 @@ async def get_invoices_aggregated_stats(
     by_cur: dict[str, dict[str, Decimal]] = {}
     total_amount_all = Decimal(0)
     amount_paid_all = Decimal(0)
+    commission_all = Decimal(0)
     for inv in rows:
         eff = effective_invoice_status(inv)
         by_eff[eff] = by_eff.get(eff, 0) + 1
         cur = (inv.currency or "USD").strip().upper()[:10] or "USD"
         b = by_cur.setdefault(
             cur,
-            {"count": 0, "totalAmount": Decimal(0), "amountPaid": Decimal(0)},
+            {"count": 0, "totalAmount": Decimal(0), "amountPaid": Decimal(0), "bankCommission": Decimal(0)},
         )
         b["count"] += 1
         b["totalAmount"] += _money4(inv.total_amount)
         b["amountPaid"] += _money4(inv.amount_paid)
+        b["bankCommission"] += bank_commission_of(inv)
         total_amount_all += _money4(inv.total_amount)
         amount_paid_all += _money4(inv.amount_paid)
+        commission_all += bank_commission_of(inv)
     unpaid_count = 0
     open_balance = Decimal(0)
     for inv in rows:
-        bal = _money4(inv.total_amount - inv.amount_paid)
+        bal = invoice_balance(inv)
         if inv.status in ("canceled", "draft"):
             continue
         if bal > 0:
@@ -2353,7 +2382,7 @@ async def get_invoices_aggregated_stats(
             "count": v["count"],
             "totalAmount": float(_money4(t)),
             "amountPaid": float(_money4(p)),
-            "balanceDue": float(_money4(t - p)),
+            "balanceDue": float(_money4(t - p - v["bankCommission"])),
         }
     return {
         "totalInvoices": len(rows),
@@ -2362,7 +2391,7 @@ async def get_invoices_aggregated_stats(
         "totals": {
             "totalAmount": float(_money4(total_amount_all)),
             "amountPaid": float(_money4(amount_paid_all)),
-            "balanceDue": float(_money4(total_amount_all - amount_paid_all)),
+            "balanceDue": float(_money4(total_amount_all - amount_paid_all - commission_all)),
         },
         "unpaidInvoicesCount": unpaid_count,
         "openBalanceDue": float(_money4(open_balance)),

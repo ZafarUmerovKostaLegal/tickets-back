@@ -15,7 +15,10 @@ from presentation.routes import invoices as routes
 
 @pytest.fixture()
 def client(monkeypatch):
-    invoice = SimpleNamespace(id="inv-1", bank_commission=None, amount_paid=Decimal("100"), status="partial_paid")
+    invoice = SimpleNamespace(
+        id="inv-1", bank_commission=None, amount_paid=Decimal("980"), total_amount=Decimal("1000"),
+        status="partial_paid", viewed_at=None, updated_at=None,
+    )
     added: list = []
 
     class FakeRepository:
@@ -33,6 +36,11 @@ def client(monkeypatch):
             pass
 
     monkeypatch.setattr(routes, "InvoiceRepository", FakeRepository)
+
+    async def fake_dict(_session, inv, **_kwargs):
+        return {"id": inv.id, "status": inv.status, "bankCommission": None if inv.bank_commission is None else float(inv.bank_commission)}
+
+    monkeypatch.setattr(routes, "invoice_to_dict_async", fake_dict)
     app = FastAPI()
     app.include_router(routes.router)
 
@@ -48,18 +56,43 @@ def client(monkeypatch):
         yield http, invoice, added
 
 
-def test_bank_commission_is_stored_audited_and_does_not_touch_payments(client):
+def test_bank_commission_settles_the_balance_without_touching_payments(client):
     http, invoice, added = client
-    r = http.put("/invoices/inv-1/bank-commission", json={"amount": "1 234,5"})
+    r = http.put("/invoices/inv-1/bank-commission", json={"amount": "2 0,0"})
     assert r.status_code == 200, r.text
-    assert r.json() == {"invoiceId": "inv-1", "bankCommission": "1234.5000"}
-    assert invoice.bank_commission == Decimal("1234.5")
-    assert invoice.amount_paid == Decimal("100") and invoice.status == "partial_paid"
+    assert r.json() == {"id": "inv-1", "status": "paid", "bankCommission": 20.0}
+    assert invoice.bank_commission == Decimal("20") and invoice.amount_paid == Decimal("980")
     assert added[-1].action == "bank_commission_set" and added[-1].actor_auth_user_id == 42
-    assert json.loads(added[-1].detail) == {"from": None, "to": "1234.5000"}
+    assert json.loads(added[-1].detail) == {"from": None, "to": "20.0000", "status": ["partial_paid", "paid"]}
 
-    assert http.put("/invoices/inv-1/bank-commission", json={"amount": ""}).json()["bankCommission"] is None
-    assert invoice.bank_commission is None and json.loads(added[-1].detail)["from"] == "1234.5000"
+    assert http.put("/invoices/inv-1/bank-commission", json={"amount": "5"}).json()["status"] == "partial_paid"
+    r = http.put("/invoices/inv-1/bank-commission", json={"amount": ""}).json()
+    assert r["bankCommission"] is None and r["status"] == "partial_paid"
+    assert json.loads(added[-1].detail)["from"] == "5.0000"
+
+
+def test_balance_and_status_count_the_bank_fee():
+    from datetime import date
+
+    from application.invoice_service import effective_invoice_status, invoice_balance, sync_payment_status
+
+    inv = SimpleNamespace(
+        total_amount=Decimal("1000"), amount_paid=Decimal("0"), bank_commission=Decimal("20"),
+        status="sent", viewed_at=None, due_date=date(2099, 1, 1),
+    )
+    assert invoice_balance(inv) == Decimal("980")
+    assert effective_invoice_status(inv) == "partial_paid"
+    inv.amount_paid = Decimal("980")
+    assert invoice_balance(inv) == Decimal("0") and effective_invoice_status(inv) == "paid"
+    sync_payment_status(inv)
+    assert inv.status == "paid"
+    inv.amount_paid, inv.bank_commission = Decimal("0"), None
+    sync_payment_status(inv)
+    assert inv.status == "sent" and invoice_balance(inv) == Decimal("1000")
+    inv.status = "draft"
+    inv.bank_commission = Decimal("1000")
+    sync_payment_status(inv)
+    assert inv.status == "draft"
 
 
 @pytest.mark.parametrize("amount", ["-1", "abc", "NaN", "1e20"])

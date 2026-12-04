@@ -40,10 +40,11 @@ def _sync_orm_payment_status(inv: InvoiceModel) -> None:
 
     if inv.status in ("canceled", "draft"):
         return
-    bal = _m4(inv.total_amount - inv.amount_paid)
+    commission = _m4(inv.bank_commission) if getattr(inv, "bank_commission", None) is not None else Decimal(0)
+    bal = _m4(inv.total_amount - inv.amount_paid - commission)
     if inv.total_amount > 0 and bal <= 0:
         inv.status = "paid"
-    elif inv.amount_paid > 0:
+    elif inv.amount_paid > 0 or commission > 0:
         inv.status = "partial_paid"
 
 

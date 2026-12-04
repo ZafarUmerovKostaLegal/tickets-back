@@ -259,6 +259,7 @@ async def invoice_details_for_time_entries(
                 InvoiceModel.amount_paid,
                 InvoiceModel.total_amount,
                 InvoiceModel.due_date,
+                InvoiceModel.bank_commission,
             )
             .select_from(InvoiceLineItemModel)
             .join(InvoiceModel, InvoiceModel.id == InvoiceLineItemModel.invoice_id)
@@ -272,13 +273,13 @@ async def invoice_details_for_time_entries(
     iids = list({str(r[1]) for r in raw_rows})
     sums = await InvoiceRepository(session).sum_payments_batch(iids)
     out: dict[str, dict[str, Any]] = {}
-    for tid, iid, inum, st, _ap, tot, due_d in raw_rows:
+    for tid, iid, inum, st, _ap, tot, due_d, fee in raw_rows:
         if not tid:
             continue
         k = str(tid)
         if k in out:
             continue
-        paid_sum = _money4_report(sums.get(str(iid), Decimal(0)))
+        paid_sum = _money4_report(sums.get(str(iid), Decimal(0)) + (_d(fee) if fee is not None else Decimal(0)))
         ttd = _money4_report(_d(tot))
         is_paid = ttd > 0 and paid_sum + _Q2 >= ttd
         eff = _effective_invoice_row_status(str(st or ""), ttd, paid_sum, due_d)

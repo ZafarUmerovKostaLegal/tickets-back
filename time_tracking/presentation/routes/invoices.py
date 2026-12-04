@@ -28,6 +28,7 @@ from application.invoice_service import (
     register_payment,
     record_payment_confirmation_document,
     send_invoice,
+    sync_payment_status,
     unsend_invoice,
 )
 from application.partner_snapshot_invoice_preview import (
@@ -530,7 +531,8 @@ async def bank_commission_route(
     session: AsyncSession = Depends(get_session),
     actor: int = Depends(invoice_actor_auth_user_id),
 ):
-    """Bank fee for accounting only: it does not change the balance or the status of the invoice."""
+    """Bank fee withheld from the client's payment: it is subtracted from the balance like a payment, so
+    payment + fee covering the total marks the invoice paid. Payments themselves are not touched."""
     try:
         payload = await request.json()
     except Exception as exc:
@@ -551,16 +553,26 @@ async def bank_commission_route(
     if not inv:
         raise HTTPException(status_code=404, detail="Счёт не найден")
     previous = inv.bank_commission
+    previous_status = inv.status
     inv.bank_commission = value
+    sync_payment_status(inv)
+    if inv.status != previous_status:
+        inv.updated_at = datetime.now(timezone.utc)
     session.add(InvoiceAuditLogModel(
         invoice_id=inv.id,
         action="bank_commission_set",
-        detail=json.dumps({"from": str(previous) if previous is not None else None, "to": str(value) if value is not None else None}),
+        detail=json.dumps({
+            "from": str(previous) if previous is not None else None,
+            "to": str(value) if value is not None else None,
+            "status": [previous_status, inv.status] if inv.status != previous_status else None,
+        }),
         actor_auth_user_id=actor,
         created_at=datetime.now(timezone.utc),
     ))
     await session.commit()
-    return {"invoiceId": inv.id, "bankCommission": str(value) if value is not None else None}
+    inv2 = await InvoiceRepository(session).get_with_children(invoice_id)
+    assert inv2
+    return await invoice_to_dict_async(session, inv2, include_lines=False, include_payments=True)
 
 
 @router.post("/{invoice_id}/mark-viewed")
