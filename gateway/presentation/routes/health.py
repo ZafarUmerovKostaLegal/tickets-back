@@ -2,7 +2,18 @@ import httpx
 from datetime import datetime, timezone
 
 from fastapi import APIRouter
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse as _JSONResponse
+
+_PRIVATE_KEYS = ("_service_url", "upstream_message", "hint", "error")
+
+
+class JSONResponse(_JSONResponse):
+    """Health probes are public: never echo internal URLs, exception text or config hints."""
+
+    def render(self, content) -> bytes:
+        if isinstance(content, dict):
+            content = {k: v for k, v in content.items() if not k.endswith(_PRIVATE_KEYS)}
+        return super().render(content)
 
 from infrastructure.auth_health import auth_service_is_healthy
 from infrastructure.config import get_settings

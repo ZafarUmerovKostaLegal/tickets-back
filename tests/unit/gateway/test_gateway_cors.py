@@ -1,5 +1,5 @@
 from infrastructure.config import Settings, get_settings
-from presentation.api import _cors_origin_regex, _cors_origins
+from presentation.cors_policy import cors_origin_regex as _cors_origin_regex, cors_origins as _cors_origins
 
 
 def test_production_cors_includes_tickets_frontend(monkeypatch):

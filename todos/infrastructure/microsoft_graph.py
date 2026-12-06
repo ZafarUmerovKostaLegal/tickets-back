@@ -78,6 +78,19 @@ async def exchange_code_for_tokens(code: str) -> dict[str, Any]:
     }
 
 
+async def fetch_mailbox_addresses(access_token: str) -> set[str]:
+    """Lower-cased mail / UPN of the Microsoft account that owns ``access_token``."""
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        r = await client.get(
+            f"{GRAPH_BASE}/me",
+            params={"$select": "mail,userPrincipalName"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+    r.raise_for_status()
+    data = r.json() or {}
+    return {str(data.get(k) or "").strip().lower() for k in ("mail", "userPrincipalName")} - {""}
+
+
 async def refresh_tokens(refresh_token: str) -> dict[str, Any]:
 
     s = get_settings()

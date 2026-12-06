@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from backend_common.ws_internal_auth import has_valid_internal_ws_key
 from infrastructure.auth_upstream import verify_access_token_plain
 from infrastructure.config import get_settings
+from presentation.cors_policy import ws_cookie_allowed
 
 router = APIRouter(prefix="/api/v1/chat", tags=["chat"])
 
@@ -53,7 +54,7 @@ async def get_user_from_token(token: str | None, websocket: WebSocket) -> dict |
     if not raw:
         name = (get_settings().auth_session_cookie_name or "").strip()
         if name:
-            raw = (websocket.cookies.get(name) or "").strip()
+            raw = (websocket.cookies.get(name) or "").strip() if ws_cookie_allowed(websocket) else ""
     if not raw:
         return None
     try:

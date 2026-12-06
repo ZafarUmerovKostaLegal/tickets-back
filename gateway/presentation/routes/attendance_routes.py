@@ -625,6 +625,38 @@ async def import_camera_transaction_csv(
     return r.json()
 
 
+ROLES_CAN_EXPLAIN = ROLES_CAN_MANAGE_HIKVISION_MAPPINGS | {"Сотрудник"}
+
+
+async def _explanation_owner_id(user: dict, camera_employee_no: str, app_user_id: Optional[int]) -> Optional[int]:
+    """Managers may file for anyone; everyone else only for the camera number bound to themselves."""
+    role = (user.get("role") or "").strip()
+    if role not in ROLES_CAN_EXPLAIN:
+        raise HTTPException(status_code=403, detail="Role is not allowed to submit explanations")
+    if role in ROLES_CAN_MANAGE_HIKVISION_MAPPINGS:
+        return app_user_id
+    base = (get_settings().attendance_service_url or "").rstrip("/")
+    if not base:
+        raise HTTPException(status_code=503, detail="Attendance service not configured")
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            r = await client.get(f"{base}/hikvision/mappings")
+    except httpx.RequestError:
+        raise HTTPException(status_code=503, detail="Attendance service unavailable")
+    if r.status_code >= 400:
+        raise HTTPException(status_code=503, detail="Attendance service error")
+    me = int(user["id"])
+    emp_no = (camera_employee_no or "").strip()
+    bound = any(
+        str(m.get("camera_employee_no") or "").strip() == emp_no and int(m.get("app_user_id") or 0) == me
+        for m in (r.json() or [])
+        if isinstance(m, dict)
+    )
+    if not emp_no or not bound:
+        raise HTTPException(status_code=403, detail="Объяснительную можно подать только за себя")
+    return me
+
+
 @router.get("/explanations")
 async def list_attendance_explanations(
     day: Optional[str] = Query(None),
@@ -658,17 +690,7 @@ async def upsert_attendance_explanation(
     body: AttendanceExplanationUpsertBody,
     _: dict = Depends(get_current_user),
 ):
-    user = _
-    role = (user.get("role") or "").strip()
-    if role not in (
-        "Главный администратор",
-        "Администратор",
-        "Партнер",
-        "Офис менеджер",
-        "Офис-менеджер",
-        "Сотрудник",
-    ):
-        raise HTTPException(status_code=403, detail="Role is not allowed to submit explanations")
+    body.app_user_id = await _explanation_owner_id(_, body.camera_employee_no, body.app_user_id)
 
     settings = get_settings()
     base = (settings.attendance_service_url or "").rstrip("/")
@@ -696,17 +718,7 @@ async def upload_attendance_explanation_photo(
     file: UploadFile = File(...),
     _: dict = Depends(get_current_user),
 ):
-    user = _
-    role = (user.get("role") or "").strip()
-    if role not in (
-        "Главный администратор",
-        "Администратор",
-        "Партнер",
-        "Офис менеджер",
-        "Офис-менеджер",
-        "Сотрудник",
-    ):
-        raise HTTPException(status_code=403, detail="Role is not allowed to submit explanations")
+    app_user_id = await _explanation_owner_id(_, camera_employee_no, app_user_id)
 
     settings = get_settings()
     base = (settings.attendance_service_url or "").rstrip("/")

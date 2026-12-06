@@ -89,3 +89,8 @@ class OutlookPairingModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Address that asked for the code (shown to the approver) and the one-time number the approver
+    # must type back into Outlook: confirming in the Hub alone never releases a token.
+    requester_ip: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    number_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

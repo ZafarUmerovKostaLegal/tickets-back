@@ -14,6 +14,7 @@ from infrastructure.database import get_session
 from infrastructure.microsoft_graph import (
     create_calendar_event as graph_create_event,
     exchange_code_for_tokens,
+    fetch_mailbox_addresses,
     get_authorize_url,
     list_calendars as graph_list_calendars,
     list_calendar_events as graph_list_events,
@@ -24,11 +25,13 @@ from infrastructure.models import OutlookCalendarTokenModel
 from infrastructure.oauth_state import (
     DEFAULT_STATE_MAX_AGE_SECONDS,
     decode_oauth_state,
+    decode_oauth_state_bound,
+    email_binding,
     encode_oauth_state,
     resolve_oauth_state_secret,
 )
 from infrastructure.repositories import OutlookCalendarTokenRepository
-from presentation.dependencies import get_current_user_id
+from presentation.dependencies import get_current_user, get_current_user_id
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
 _log = logging.getLogger(__name__)
@@ -42,8 +45,8 @@ def _oauth_state_secret() -> str:
     )
 
 
-def _encode_state(user_id: int) -> str:
-    return encode_oauth_state(user_id, _oauth_state_secret())
+def _encode_state(user_id: int, email: str | None = None) -> str:
+    return encode_oauth_state(user_id, _oauth_state_secret(), bind=email_binding(email))
 
 
 def _decode_state(state: str, *, max_age_seconds: int = DEFAULT_STATE_MAX_AGE_SECONDS) -> int | None:
@@ -89,7 +92,7 @@ async def _get_valid_token(
 
 @router.get("/connect", summary="Подключение календаря Outlook")
 async def calendar_connect(
-    user_id: Annotated[int, Depends(get_current_user_id)],
+    user: Annotated[dict, Depends(get_current_user)],
     force_consent: bool = Query(
         False,
         description="Запросить повторное согласие Microsoft (нужно после расширения scopes, напр. Mail.ReadWrite)",
@@ -110,7 +113,10 @@ async def calendar_connect(
             ),
         )
     try:
-        state = _encode_state(user_id)
+        email = str(user.get("email") or "").strip()
+        if not email:
+            raise HTTPException(status_code=400, detail="У пользователя нет email — нельзя привязать Outlook")
+        state = _encode_state(user["id"], email)
         url = get_authorize_url(state, force_consent=force_consent)
     except ValueError as e:
         _log.warning("calendar connect: invalid OAuth settings: %s", e)
@@ -152,15 +158,23 @@ async def calendar_callback(
     if error or not code or not state:
         redirect_url = get_settings().calendar_connected_redirect_url or "/"
         return RedirectResponse(url=f"{redirect_url}?calendar=error")
-    user_id = _decode_state(state)
-    if user_id is None:
+    decoded = decode_oauth_state_bound(state, _oauth_state_secret())
+    # The state must pin the hub user's mailbox: otherwise a link minted by one user could store
+    # someone else's Outlook tokens (mail + calendar) in that user's account.
+    if decoded is None or not decoded[1]:
         redirect_url = get_settings().calendar_connected_redirect_url or "/"
         return RedirectResponse(url=f"{redirect_url}?calendar=error")
+    user_id, bind = decoded
     try:
         tokens = await exchange_code_for_tokens(code)
+        addresses = await fetch_mailbox_addresses(tokens["access_token"])
     except Exception:
         redirect_url = get_settings().calendar_connected_redirect_url or "/"
         return RedirectResponse(url=f"{redirect_url}?calendar=error")
+    if not any(email_binding(a) == bind for a in addresses):
+        _log.warning("calendar callback: Microsoft account does not match hub user %s", user_id)
+        redirect_url = get_settings().calendar_connected_redirect_url or "/"
+        return RedirectResponse(url=f"{redirect_url}?calendar=account_mismatch")
     repo = OutlookCalendarTokenRepository(session)
     await repo.upsert(
         user_id=user_id,

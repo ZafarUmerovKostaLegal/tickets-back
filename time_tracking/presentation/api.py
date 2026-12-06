@@ -51,6 +51,9 @@ from backend_common.jobs import start_worker, stop_worker
 from infrastructure import invoice_issued_notify as _invoice_jobs  # noqa: F401 — registers queued jobs
 
 _install_http_pool()
+from backend_common.internal_auth import install_outbound as _install_internal_auth
+
+_install_internal_auth()
 
 
 @asynccontextmanager
@@ -118,3 +121,8 @@ app.include_router(client_projects._global_projects_router, dependencies=_tt_aut
 from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
 
 app.add_middleware(RequestTimingMiddleware, service_name="time_tracking")
+
+from backend_common.internal_auth import InternalKeyMiddleware  # noqa: E402
+
+# Only our own services may call this one (the gateway checks users); health probes stay open.
+app.add_middleware(InternalKeyMiddleware, service_name="time_tracking")

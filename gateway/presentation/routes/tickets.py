@@ -17,6 +17,7 @@ from fastapi import (
 import httpx
 from infrastructure.auth_upstream import verify_access_token_plain, verify_bearer_and_get_user
 from infrastructure.config import get_settings
+from presentation.cors_policy import ws_cookie_allowed
 from presentation.schemas.ticket_schemas import (
     TicketResponse,
     TicketUpdateRequest,
@@ -537,7 +538,7 @@ async def _get_ws_user(websocket: WebSocket) -> Optional[dict]:
     if not token:
         name = (get_settings().auth_session_cookie_name or "").strip()
         if name:
-            token = (websocket.cookies.get(name) or "").strip()
+            token = (websocket.cookies.get(name) or "").strip() if ws_cookie_allowed(websocket) else ""
     if not token:
         return None
     try:

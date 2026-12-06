@@ -115,6 +115,7 @@ services:
       dockerfile: contacts/Dockerfile
     restart: unless-stopped
     environment:
+      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
       - TIME_TRACKING_SERVICE_URL=${TIME_TRACKING_SERVICE_URL:-http://time_tracking:1241}
       - DATABASE_URL=${CONTACTS_DATABASE_URL:-sqlite+aiosqlite:///./data/contacts.db}
@@ -201,6 +202,7 @@ services:
       dockerfile: file_manager/Dockerfile
     restart: unless-stopped
     environment:
+      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
       - AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
       - TIME_TRACKING_SERVICE_URL=${TIME_TRACKING_SERVICE_URL:-http://time_tracking:1241}
@@ -597,6 +599,7 @@ services:
       dockerfile: inventory/Dockerfile
     restart: unless-stopped
     environment:
+      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
       - DATABASE_URL=${INVENTORY_DATABASE_URL:-postgresql://inventory:inventory@inventory_db:5432/kosta_inventory}
       - MEDIA_PATH=${MEDIA_PATH:-/app/media}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
@@ -636,6 +639,7 @@ services:
       dockerfile: attendance/Dockerfile
     restart: unless-stopped
     environment:
+      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
       - DATABASE_URL=${ATTENDANCE_DATABASE_URL:-postgresql://attendance:attendance@attendance_db:5432/kosta_attendance}
       - MEDIA_PATH=${MEDIA_PATH:-/app/media}
       - HIKVISION_DEVICE_IP=${HIKVISION_DEVICE_IP:-}
@@ -918,6 +922,7 @@ services:
       dockerfile: vacation/Dockerfile
     restart: unless-stopped
     environment:
+      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
       - VACATION_USE_EXPLICIT_DATABASE_URL=${VACATION_USE_EXPLICIT_DATABASE_URL:-false}
       - VACATION_DB_USER=${VACATION_DB_USER:-vacation}
       - VACATION_DB_PASSWORD=${VACATION_DB_PASSWORD:-vacation}

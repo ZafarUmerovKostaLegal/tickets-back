@@ -18,6 +18,9 @@ from presentation.routes import cash, expense_email_action, expenses, health, re
 from backend_common.http_pool import install as _install_http_pool
 
 _install_http_pool()
+from backend_common.internal_auth import install_outbound as _install_internal_auth
+
+_install_internal_auth()
 
 _log = logging.getLogger("expenses.startup")
 

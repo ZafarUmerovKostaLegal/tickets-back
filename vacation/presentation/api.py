@@ -23,6 +23,9 @@ from presentation.routes.manual_entries import router as manual_entries_router
 from backend_common.http_pool import install as _install_http_pool
 
 _install_http_pool()
+from backend_common.internal_auth import install_outbound as _install_internal_auth
+
+_install_internal_auth()
 
 _log = logging.getLogger("vacation.startup")
 _STARTUP_RETRIES = 30
@@ -136,3 +139,8 @@ app.include_router(manual_entries_router)
 from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
 
 app.add_middleware(RequestTimingMiddleware, service_name="vacation")
+
+from backend_common.internal_auth import InternalKeyMiddleware  # noqa: E402
+
+# Only our own services may call this one (the gateway checks users); health probes stay open.
+app.add_middleware(InternalKeyMiddleware, service_name="vacation")

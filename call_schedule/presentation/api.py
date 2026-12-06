@@ -12,6 +12,9 @@ from infrastructure import models as _models  # noqa: F401
 from backend_common.http_pool import install as _install_http_pool
 
 _install_http_pool()
+from backend_common.internal_auth import install_outbound as _install_internal_auth
+
+_install_internal_auth()
 
 
 @asynccontextmanager

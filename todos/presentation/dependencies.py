@@ -8,10 +8,10 @@ from fastapi import Header, HTTPException, Request
 from infrastructure.config import get_settings
 
 
-async def get_current_user_id(
+async def get_current_user(
     request: Request,
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
-) -> int:
+) -> dict:
 
     if not authorization or not authorization.strip():
         raise HTTPException(status_code=401, detail="Authorization required")
@@ -29,10 +29,17 @@ async def get_current_user_id(
     if r.status_code >= 400:
         raise HTTPException(status_code=503, detail="Auth service error")
     data = r.json()
-    user_id = data.get("id")
+    user_id = data.get("id") if isinstance(data, dict) else None
     if user_id is None:
         raise HTTPException(status_code=401, detail="Invalid user response")
     try:
-        return int(user_id)
+        return {**data, "id": int(user_id)}
     except (TypeError, ValueError):
         raise HTTPException(status_code=401, detail="Invalid user id in auth response") from None
+
+
+async def get_current_user_id(
+    request: Request,
+    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+) -> int:
+    return (await get_current_user(request, authorization))["id"]

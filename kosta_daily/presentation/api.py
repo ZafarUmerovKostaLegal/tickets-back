@@ -27,6 +27,9 @@ from backend_common.http_pool import install as _install_http_pool
 from backend_common.jobs import start_worker, stop_worker
 
 _install_http_pool()
+from backend_common.internal_auth import install_outbound as _install_internal_auth
+
+_install_internal_auth()
 
 KOSTA_DAILY_API_PREFIX = "/api/v1/kosta-daily"
 _log = logging.getLogger("kosta_daily.startup")

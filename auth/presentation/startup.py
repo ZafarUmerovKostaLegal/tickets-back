@@ -23,6 +23,9 @@ _USER_COLUMN_PATCHES: Sequence[str] = (
     "ALTER TABLE user_auth_sessions ADD COLUMN IF NOT EXISTS user_agent VARCHAR(512)",
     "ALTER TABLE user_auth_sessions ADD COLUMN IF NOT EXISTS ip VARCHAR(64)",
     "ALTER TABLE user_auth_sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMP",
+    "ALTER TABLE outlook_pairings ADD COLUMN IF NOT EXISTS requester_ip VARCHAR(64) NOT NULL DEFAULT ''",
+    "ALTER TABLE outlook_pairings ADD COLUMN IF NOT EXISTS number_hash VARCHAR(64)",
+    "ALTER TABLE outlook_pairings ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0",
 )
 
 _LEGACY_SESSION_MIGRATION = """

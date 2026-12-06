@@ -28,8 +28,14 @@ async def proxy_outlook_auth(request: Request, path: str = ""):
     headers = {
         k: v
         for k, v in request.headers.items()
-        if k.lower() not in {"host", "content-length", "connection"}
+        if k.lower() not in {"host", "content-length", "connection", "x-forwarded-for", "x-real-ip"}
     }
+    # Pairing shows the approver which network asked for the code: never trust a client-sent address.
+    from backend_common.rate_limit import client_ip
+
+    ip = client_ip(request)
+    if ip and ip != "unknown":
+        headers["X-Forwarded-For"] = ip
     body = await request.body()
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:

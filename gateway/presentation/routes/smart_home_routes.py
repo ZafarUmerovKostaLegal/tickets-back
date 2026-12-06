@@ -8,7 +8,6 @@ from fastapi.responses import JSONResponse, Response as FastAPIResponse
 
 from infrastructure.auth_upstream import verify_bearer_and_get_user
 from infrastructure.config import get_settings
-from infrastructure.upstream_auth_context import merge_upstream_headers
 
 router = APIRouter(prefix="/api/v1/smart-home", tags=["smart_home"])
 
@@ -55,12 +54,12 @@ async def proxy_smart_home(
     url = f"{base}/{path.lstrip('/')}" if path else base
     if request.url.query:
         url = f"{url}?{request.url.query}"
-    raw_headers = {
+    # The Smart Home box is a third-party LAN device: never hand it the user's session (JWT / cookies).
+    headers = {
         k: v
         for k, v in request.headers.items()
-        if k.lower() not in ("host", "content-length")
+        if k.lower() not in ("host", "content-length", "authorization", "cookie", "x-internal-key")
     }
-    headers = merge_upstream_headers(raw_headers) or raw_headers
     try:
         body = await request.body()
     except Exception:
@@ -78,12 +77,6 @@ async def proxy_smart_home(
             status_code=503,
             content={
                 "detail": "Smart Home service unreachable from gateway",
-                "smart_home_service_url": base,
-                "error": str(e),
-                "hint": (
-                    "Убедитесь, что API на :8765 запущен и доступен с хоста gateway "
-                    "(firewall, bind 0.0.0.0, для Docker — host.docker.internal)."
-                ),
             },
         )
     response_headers = _strip_hop_and_cors(dict(r.headers))

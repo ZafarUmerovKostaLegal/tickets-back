@@ -24,27 +24,81 @@ def _run(fn):
     asyncio.run(main())
 
 
-def test_code_is_approved_once_and_then_spent():
+def test_hub_approval_alone_never_releases_a_token():
     from application.outlook_pairing import OutlookPairingService, PairingNotFound
 
     async def flow(session):
         service = OutlookPairingService(session)
-        started = await service.start("Outlook iOS")
+        started = await service.start("Outlook iOS", "203.0.113.5")
         assert len(started.code) == 9 and started.code[4] == "-"
-        assert await service.poll(started.pair_id, started.secret) is None
+        assert await service.poll(started.pair_id, started.secret) == "pending"
 
         info = await service.info(started.code.lower().replace("-", " "))
-        assert (info.device, info.confirmed) == ("Outlook iOS", False)
+        assert (info.device, info.confirmed, info.requester_ip) == ("Outlook iOS", False, "203.0.113.5")
 
         with pytest.raises(PairingNotFound):
             await service.poll(started.pair_id, "wrong-secret-value")
 
-        await service.confirm(started.code, 7)
+        confirmed = await service.confirm(started.code, 7)
+        assert len(confirmed.number) == 6 and confirmed.number.isdigit()
+        assert confirmed.expires_in <= 180
         with pytest.raises(PairingNotFound):
             await service.confirm(started.code, 8)
-        assert await service.poll(started.pair_id, started.secret) == 7
+        # Polling after approval only says "type the number" — it has no user to hand out.
+        assert await service.poll(started.pair_id, started.secret) == "number_required"
+        assert await service.complete(started.pair_id, started.secret, confirmed.number) == 7
         with pytest.raises(PairingNotFound):
             await service.poll(started.pair_id, started.secret)
+
+    _run(flow)
+
+
+def test_wrong_numbers_burn_the_code():
+    from application.outlook_pairing import OutlookPairingService, PairingNotFound, WrongPairingNumber
+
+    async def flow(session):
+        service = OutlookPairingService(session)
+        started = await service.start()
+        confirmed = await service.confirm(started.code, 7)
+        wrong = "000000" if confirmed.number != "000000" else "111111"
+        for left in (2, 1):
+            with pytest.raises(WrongPairingNumber) as exc:
+                await service.complete(started.pair_id, started.secret, wrong)
+            assert exc.value.attempts_left == left
+        with pytest.raises(PairingNotFound):
+            await service.complete(started.pair_id, started.secret, wrong)
+        with pytest.raises(PairingNotFound):
+            await service.complete(started.pair_id, started.secret, confirmed.number)
+
+    _run(flow)
+
+
+def test_complete_before_approval_and_deny():
+    from application.outlook_pairing import OutlookPairingService, PairingNotFound
+
+    async def flow(session):
+        service = OutlookPairingService(session)
+        started = await service.start()
+        with pytest.raises(PairingNotFound):
+            await service.complete(started.pair_id, started.secret, "123456")
+        await service.deny(started.code, 7)
+        with pytest.raises(PairingNotFound):
+            await service.poll(started.pair_id, started.secret)
+
+    _run(flow)
+
+
+def test_number_stage_is_short_lived():
+    from application.outlook_pairing import OutlookPairingService, PairingNotFound
+
+    async def flow(session):
+        clock = {"now": datetime(2026, 11, 28, 12, 0)}
+        service = OutlookPairingService(session, now=lambda: clock["now"])
+        started = await service.start()
+        confirmed = await service.confirm(started.code, 7)
+        clock["now"] += timedelta(minutes=4)
+        with pytest.raises(PairingNotFound):
+            await service.complete(started.pair_id, started.secret, confirmed.number)
 
     _run(flow)
 

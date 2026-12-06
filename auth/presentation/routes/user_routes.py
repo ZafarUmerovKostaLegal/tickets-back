@@ -182,6 +182,15 @@ def require_admin(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
 
+async def guard_main_admin_target(user_repo: UserRepositoryPort, user_id: int, current_user: User) -> None:
+    """Only a Main Administrator may change the role, block or archive another Main Administrator."""
+    if (current_user.role or "").strip() == Role.MAIN_ADMIN.value:
+        return
+    target = await user_repo.get_by_id(user_id)
+    if target is not None and (target.role or "").strip() == Role.MAIN_ADMIN.value:
+        raise HTTPException(status_code=403, detail="Only Main Administrator can modify a Main Administrator")
+
+
 ROLES_CAN_VIEW_USER_DIRECTORY = {
     Role.MAIN_ADMIN.value,
     Role.ADMIN.value,
@@ -418,6 +427,7 @@ async def set_user_role(
             status_code=403,
             detail="Only Main Administrator can assign the Main Administrator role",
         )
+    await guard_main_admin_target(user_repo, user_id, current_user)
     uc = SetRoleUseCase(user_repo, role_repo)
     user = await uc.execute(user_id, body.role)
     await session.commit()
@@ -434,6 +444,7 @@ async def block_user(
     session: AsyncSession = Depends(get_session),
     user_repo: UserRepositoryPort = Depends(get_user_repo),
 ):
+    await guard_main_admin_target(user_repo, user_id, current_user)
     uc = BlockUserUseCase(user_repo)
     user = await uc.execute(user_id, body.is_blocked)
     await session.commit()
@@ -450,6 +461,7 @@ async def archive_user(
     session: AsyncSession = Depends(get_session),
     user_repo: UserRepositoryPort = Depends(get_user_repo),
 ):
+    await guard_main_admin_target(user_repo, user_id, current_user)
     uc = ArchiveUserUseCase(user_repo)
     user = await uc.execute(user_id, body.is_archived)
     await session.commit()

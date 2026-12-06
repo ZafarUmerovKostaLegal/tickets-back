@@ -9,10 +9,27 @@ from backend_common.rbac_ui_permissions import NOTIFICATIONS_WRITE, role_in_set
 from backend_common.ws_internal_auth import has_valid_internal_ws_key
 from infrastructure.auth_upstream import verify_access_token_plain
 from infrastructure.config import get_settings
+from presentation.cors_policy import ws_cookie_allowed
 
 router = APIRouter(prefix="/api/v1/notifications", tags=["notifications"])
 
 WRITE_ACTIONS = {"create_notification", "update_notification", "delete_notification", "archive_notification"}
+
+
+def _ws_can_read(response: dict, user: dict) -> bool:
+    """A personal notification is readable by its recipient and by notification writers only."""
+    result = (response or {}).get("result")
+    if not isinstance(result, dict):
+        return True
+    recipient = result.get("recipient_user_id")
+    if recipient is None:
+        return True
+    try:
+        if int(recipient) == int(user["id"]):
+            return True
+    except (TypeError, ValueError):
+        pass
+    return role_in_set(user.get("role"), NOTIFICATIONS_WRITE)
 
 
 class NotificationSocketHub:
@@ -49,7 +66,7 @@ async def get_user_from_token(token: str | None, websocket: WebSocket) -> dict |
     if not raw:
         name = (get_settings().auth_session_cookie_name or "").strip()
         if name:
-            raw = (websocket.cookies.get(name) or "").strip()
+            raw = (websocket.cookies.get(name) or "").strip() if ws_cookie_allowed(websocket) else ""
     if not raw:
         return None
     try:
@@ -163,7 +180,12 @@ async def ws_notifications(websocket: WebSocket):
 
         payload = dict(msg.get("payload") or {})
         payload.pop("token", None)
+        if action == "list_notifications":
+            # Same rule as REST: everyone sees only their own and broadcast notifications.
+            payload["recipient_user_id"] = int(user["id"])
         forward_msg = {"action": action, "payload": payload, "request_id": msg.get("request_id")}
 
         response = await forward_to_notifications_service(forward_msg)
+        if action == "get_notification" and not _ws_can_read(response, user):
+            response = {"request_id": msg.get("request_id"), "error": "Notification not found"}
         await websocket.send_json(response)

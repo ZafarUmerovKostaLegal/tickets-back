@@ -587,6 +587,8 @@ async def block_user(
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     if r.status_code == 404:
         raise HTTPException(status_code=404, detail="User not found")
+    if r.status_code == 403:
+        raise HTTPException(status_code=403, detail="Forbidden")
     if r.status_code >= 400:
         raise HTTPException(status_code=503, detail="Auth service error")
     user_payload = r.json()
@@ -612,6 +614,8 @@ async def archive_user(
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     if r.status_code == 404:
         raise HTTPException(status_code=404, detail="User not found")
+    if r.status_code == 403:
+        raise HTTPException(status_code=403, detail="Forbidden")
     if r.status_code >= 400:
         raise HTTPException(status_code=503, detail="Auth service error")
     user_payload = r.json()
@@ -638,6 +642,8 @@ async def set_time_tracking_role(
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     if r.status_code == 404:
         raise HTTPException(status_code=404, detail="User not found")
+    if r.status_code == 403:
+        raise HTTPException(status_code=403, detail="Forbidden")
     if r.status_code >= 400:
         raise HTTPException(status_code=503, detail="Auth service error")
     user_payload = r.json()
@@ -711,6 +717,8 @@ async def set_position(
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     if r.status_code == 404:
         raise HTTPException(status_code=404, detail="User not found")
+    if r.status_code == 403:
+        raise HTTPException(status_code=403, detail="Forbidden")
     if r.status_code >= 400:
         raise HTTPException(status_code=503, detail="Auth service error")
     user_payload = r.json()

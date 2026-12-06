@@ -255,10 +255,24 @@ class PairPollBody(BaseModel):
     secret: str = Field(min_length=16, max_length=128)
 
 
+class PairCompleteBody(PairPollBody):
+    number: str = Field(min_length=1, max_length=16)
+
+
+def _requester_ip(request: Request) -> str:
+    from presentation.routes.auth_routes import _client_ip
+
+    return _client_ip(request)
+
+
 @router.post("/pair/start")
 async def pair_start(request: Request, session: AsyncSession = Depends(get_session), pairing=Depends(_pairing)):
-    """Add-in asks for a one-time code; the user approves it in Kosta Hub on any device."""
-    started = await pairing.start(request.headers.get("user-agent", ""))
+    """Add-in asks for a one-time code; the user approves it in Kosta Hub on any device.
+
+    Approval alone releases nothing: the Hub then shows a number that must be typed into this
+    Outlook (POST /pair/complete). A code sent to someone else therefore cannot hand over their session.
+    """
+    started = await pairing.start(request.headers.get("user-agent", ""), _requester_ip(request))
     await session.commit()
     hub = (get_settings().frontend_url or "").strip().rstrip("/")
     code = started.code.replace("-", "")
@@ -269,6 +283,7 @@ async def pair_start(request: Request, session: AsyncSession = Depends(get_sessi
         "expiresIn": started.expires_in,
         "interval": 2,
         "verifyUrl": f"{hub}/outlook-pair?code={code}" if hub else "",
+        "numberRequired": True,
     }
 
 
@@ -287,10 +302,19 @@ async def pair_info(
         info = await pairing.info(code)
     except PairingNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return {"code": info.code, "device": info.device, "expiresIn": info.expires_in, "confirmed": info.confirmed}
+    mine = _requester_ip(request)
+    return {
+        "code": info.code,
+        "device": info.device,
+        "expiresIn": info.expires_in,
+        "confirmed": info.confirmed,
+        "requesterIp": info.requester_ip,
+        "sameNetwork": bool(info.requester_ip) and info.requester_ip == mine,
+        "requestedSecondsAgo": info.age_seconds,
+    }
 
 
-@router.post("/pair/confirm", status_code=204)
+@router.post("/pair/confirm")
 async def pair_confirm(
     body: PairCodeBody,
     request: Request,
@@ -299,11 +323,33 @@ async def pair_confirm(
     user_repo: UserRepositoryPort = Depends(get_user_repo),
     pairing=Depends(_pairing),
 ):
+    """Approve in the Hub; answer is the one-time number to type into Outlook on the user's own device."""
     from application.outlook_pairing import PairingNotFound
 
     user = await _hub_user(request, authorization, user_repo)
     try:
-        await pairing.confirm(body.code, user.id)
+        confirmed = await pairing.confirm(body.code, user.id)
+    except PairingNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    await session.commit()
+    return {"number": confirmed.number, "expiresIn": confirmed.expires_in}
+
+
+@router.post("/pair/deny", status_code=204)
+async def pair_deny(
+    body: PairCodeBody,
+    request: Request,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    session: AsyncSession = Depends(get_session),
+    user_repo: UserRepositoryPort = Depends(get_user_repo),
+    pairing=Depends(_pairing),
+):
+    """"Это не я": the code is destroyed and the device that asked for it can never finish."""
+    from application.outlook_pairing import PairingNotFound
+
+    user = await _hub_user(request, authorization, user_repo)
+    try:
+        await pairing.deny(body.code, user.id)
     except PairingNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     await session.commit()
@@ -313,19 +359,39 @@ async def pair_confirm(
 @router.post("/pair/poll")
 async def pair_poll(
     body: PairPollBody,
+    pairing=Depends(_pairing),
+):
+    """``pending`` → ``number_required``. Tokens are issued only by /pair/complete."""
+    from application.outlook_pairing import PairingNotFound
+
+    try:
+        status = await pairing.poll(body.pairId, body.secret)
+    except PairingNotFound as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    return {"status": status}
+
+
+@router.post("/pair/complete")
+async def pair_complete(
+    body: PairCompleteBody,
     request: Request,
     session: AsyncSession = Depends(get_session),
     user_repo: UserRepositoryPort = Depends(get_user_repo),
     pairing=Depends(_pairing),
 ):
-    from application.outlook_pairing import PairingNotFound
+    from application.outlook_pairing import PairingNotFound, WrongPairingNumber
 
     try:
-        user_id = await pairing.poll(body.pairId, body.secret)
+        user_id = await pairing.complete(body.pairId, body.secret, body.number)
+    except WrongPairingNumber as exc:
+        await session.commit()  # keep the attempt count: a rollback would allow unlimited guessing
+        raise HTTPException(
+            status_code=400,
+            detail={"message": "Неверное число", "attemptsLeft": exc.attempts_left},
+        ) from exc
     except PairingNotFound as exc:
+        await session.commit()
         raise HTTPException(status_code=410, detail=str(exc)) from exc
-    if user_id is None:
-        return {"status": "pending"}
     user = await user_repo.get_by_id(user_id)
     if user is None:
         raise HTTPException(status_code=410, detail="Пользователь не найден")

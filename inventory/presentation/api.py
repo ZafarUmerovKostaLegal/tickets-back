@@ -12,6 +12,9 @@ from presentation.routes import health, categories, items
 from backend_common.http_pool import install as _install_http_pool
 
 _install_http_pool()
+from backend_common.internal_auth import install_outbound as _install_internal_auth
+
+_install_internal_auth()
 
 
 @asynccontextmanager
@@ -145,3 +148,8 @@ app.include_router(items.router)
 from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
 
 app.add_middleware(RequestTimingMiddleware, service_name="inventory")
+
+from backend_common.internal_auth import InternalKeyMiddleware  # noqa: E402
+
+# Only our own services may call this one (the gateway checks users); health probes stay open.
+app.add_middleware(InternalKeyMiddleware, service_name="inventory")

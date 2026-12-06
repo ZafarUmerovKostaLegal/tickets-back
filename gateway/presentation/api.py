@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend_common.sql_injection_guard import SqlInjectionGuardMiddleware
 from backend_common.rate_limit import RateLimitMiddleware
-from backend_common.cors_origins import resolve_cors_origins
+from presentation.cors_policy import cors_origin_regex, cors_origins
 from infrastructure.upstream_auth_context import IncomingAuthorizationMiddleware
 from infrastructure.config import get_settings
 from presentation.exception_handlers import register_exception_handlers
@@ -51,6 +51,9 @@ from presentation.routes import (
 from backend_common.http_pool import install as _install_http_pool
 
 _install_http_pool()
+from backend_common.internal_auth import install_outbound as _install_internal_auth
+
+_install_internal_auth()
 
 
 @asynccontextmanager
@@ -88,39 +91,9 @@ app = FastAPI(
 register_exception_handlers(app)
 
 
-def _cors_origins() -> list[str]:
-    settings = get_settings()
-    return resolve_cors_origins(
-        frontend_url=settings.frontend_url,
-        environment=settings.environment,
-        include_local_defaults=True,
-    )
-
-
-_CORS_PRIVATE_ORIGIN_REGEX = (
-    r"^https?://("
-    r"localhost|127\.0\.0\.1|"
-    r"192\.168\.\d{1,3}\.\d{1,3}|"
-    r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|"
-    r"172\.(1[6-9]|2[0-9]|3[0-1])\.\d{1,3}\.\d{1,3}"
-    r")(:\d+)?$"
-)
-
-_CORS_KOSTALEGAL_ORIGIN_REGEX = r"^https://([a-z0-9-]+\.)*kostalegal\.com$"
-
-
-def _cors_origin_regex(settings) -> str | None:
-    parts: list[str] = [_CORS_KOSTALEGAL_ORIGIN_REGEX]
-    if settings.cors_allow_private_network:
-        parts.append(_CORS_PRIVATE_ORIGIN_REGEX)
-    if len(parts) == 1:
-        return parts[0]
-    return "|".join(f"(?:{p})" for p in parts)
-
-
-origins = _cors_origins()
+origins = cors_origins()
 _settings = get_settings()
-_cors_regex = _cors_origin_regex(_settings)
+_cors_regex = cors_origin_regex(_settings)
 
 
 app.add_middleware(TimeTrackingClientsPathRewriteMiddleware)
