@@ -141,3 +141,7 @@ app.include_router(health.router)
 app.include_router(categories.router)
 app.include_router(items.router)
 
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="inventory")

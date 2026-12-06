@@ -79,3 +79,7 @@ app.include_router(outlook_mail_routes.router, prefix="/api/v1/todos")
 app.include_router(board_routes.router, prefix="/api/v1/todos")
 app.include_router(boards_multi_routes.boards_router, prefix="/api/v1/todos")
 app.include_router(boards_multi_routes.invites_router, prefix="/api/v1/todos")
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="todos")

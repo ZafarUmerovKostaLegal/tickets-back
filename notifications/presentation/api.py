@@ -55,3 +55,7 @@ app.add_middleware(SqlInjectionGuardMiddleware)
 app.include_router(health.router)
 app.include_router(ws_notifications.router)
 app.include_router(notifications_rest.router)
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="notifications")

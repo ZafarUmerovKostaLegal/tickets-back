@@ -267,6 +267,13 @@ async def update_ticket(
     current_user: dict = Depends(get_current_user),
 ):
     await _get_ticket_and_check_access(ticket_uuid, current_user)
+    if current_user.get("role") not in ROLES_FULL_ACCESS and (
+        body.partner_user_id is not None
+        or body.rejection_comment is not None
+        or body.clear_partner_user_id
+        or body.clear_rejection_comment
+    ):
+        raise HTTPException(status_code=403, detail="Партнёра и причину отказа меняет только согласование")
     if body.status == TICKET_STATUS_ON_APPROVAL:
         raise HTTPException(
             status_code=400,
@@ -607,6 +614,16 @@ async def ws_tickets_proxy(websocket: WebSocket):
                                 payload["created_by_user_id"] = ws_user["id"]
                             elif action == "add_comment":
                                 payload["user_id"] = ws_user["id"]
+                            elif action == "update_ticket":
+                                if payload.get("status") == TICKET_STATUS_ON_APPROVAL:
+                                    await websocket.send_json({
+                                        "request_id": data.get("request_id"),
+                                        "error": "Для статуса «На согласовании» выберите партнёра через submit-approval",
+                                    })
+                                    continue
+                                if (ws_user.get("role") or "").strip() not in ROLES_FULL_ACCESS:
+                                    for key in ("partner_user_id", "rejection_comment", "clear_partner_user_id", "clear_rejection_comment"):
+                                        payload.pop(key, None)
                             elif action == "list_tickets" and (ws_user.get("role") or "").strip() not in ROLES_FULL_ACCESS:
                                 payload["created_by_user_id"] = ws_user["id"]
                             if action in _WS_COMMENT_OWNER_ACTIONS:

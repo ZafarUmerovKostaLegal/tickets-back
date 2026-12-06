@@ -53,3 +53,7 @@ async def health() -> dict:
         "mailbox_configured": bool((s.call_schedule_mailbox or "").strip()),
         "graph_configured": graph_configured,
     }
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="call_schedule")

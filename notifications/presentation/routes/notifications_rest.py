@@ -13,7 +13,7 @@ from application.use_cases import (
     ArchiveNotificationUseCase,
     DeleteNotificationUseCase,
 )
-from presentation.deps import require_bearer_user, require_partner_it_office_write
+from presentation.deps import _ROLES_CAN_WRITE, require_bearer_user, require_partner_it_office_write
 from presentation.schemas import (
     NotificationResponse,
     NotificationCreate,
@@ -37,6 +37,17 @@ def _to_response(n):
         created_at=n.created_at,
         updated_at=n.updated_at,
     )
+
+
+def _can_read(n, user: dict) -> bool:
+    if n.recipient_user_id is None:
+        return True
+    try:
+        if int(n.recipient_user_id) == int(user.get("id")):
+            return True
+    except (TypeError, ValueError):
+        pass
+    return (user.get("role") or "").strip() in _ROLES_CAN_WRITE
 
 
 def get_repo(session: AsyncSession = Depends(get_session)) -> NotificationRepository:
@@ -67,12 +78,12 @@ async def list_notifications(
 @router.get("/{notification_uuid}", response_model=NotificationResponse)
 async def get_notification(
     notification_uuid: str,
-    _: dict = Depends(require_bearer_user),
+    user: dict = Depends(require_bearer_user),
     repo: NotificationRepository = Depends(get_repo),
 ):
     uc = GetNotificationUseCase(repo)
     n = await uc.execute(notification_uuid)
-    if not n:
+    if not n or not _can_read(n, user):
         raise HTTPException(status_code=404, detail="Notification not found")
     return _to_response(n)
 

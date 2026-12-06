@@ -51,3 +51,7 @@ app.add_middleware(SqlInjectionGuardMiddleware)
 app.include_router(health.router)
 app.include_router(tickets_routes.router)
 app.include_router(ws_tickets.router)
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="tickets")

@@ -114,3 +114,7 @@ app.include_router(invoice_html_pdf.router, dependencies=_tt_auth)
 app.include_router(invoices.router, dependencies=_tt_auth)
 app.include_router(invoice_registry.router, dependencies=_tt_auth)
 app.include_router(client_projects._global_projects_router, dependencies=_tt_auth)
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="time_tracking")

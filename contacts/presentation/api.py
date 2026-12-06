@@ -50,3 +50,7 @@ app.include_router(health.router)
 app.include_router(colleagues.router, prefix=CONTACTS_API_PREFIX)
 app.include_router(client_contacts.router, prefix=CONTACTS_API_PREFIX)
 app.include_router(internal_extensions.router, prefix=CONTACTS_API_PREFIX)
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="contacts")

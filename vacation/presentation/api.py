@@ -132,3 +132,7 @@ app.include_router(health_router)
 app.include_router(schedule_router)
 app.include_router(leave_requests_router)
 app.include_router(manual_entries_router)
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="vacation")

@@ -172,6 +172,15 @@ def require_view_role(user: dict = Depends(get_current_user)):
     return user
 
 
+def require_invoice_role(user: dict = Depends(get_current_user)):
+    if not _can_manage_tt(user):
+        raise HTTPException(
+            status_code=403,
+            detail="Счета доступны только партнёрам, администраторам и бухгалтерии",
+        )
+    return user
+
+
 def require_manage_role(user: dict = Depends(get_current_user)):
     if not _can_manage_tt(user):
         raise HTTPException(
@@ -1202,7 +1211,7 @@ async def get_client_project_dashboard(
     project_id: str,
     date_from: Optional[str] = Query(None, alias="dateFrom"),
     date_to: Optional[str] = Query(None, alias="dateTo"),
-    _: dict = Depends(require_view_role),
+    user: dict = Depends(require_view_role),
 ):
     params: dict[str, str] = {}
     if date_from:
@@ -1239,6 +1248,8 @@ async def get_client_project_dashboard(
                     dashboard["totals"]["expense_count"] = exp.get("count", 0)
     except Exception:
         pass
+    if isinstance(dashboard, dict) and not _can_manage_tt(user):
+        dashboard["invoices"] = []
     return dashboard
 
 
@@ -1737,14 +1748,14 @@ async def reports_project_budget_export(
 
 
 @router.get("/invoice-registry/years")
-async def invoice_registry_years(_: dict = Depends(require_view_role)):
+async def invoice_registry_years(_: dict = Depends(require_invoice_role)):
     return await _tt_json("GET", "/invoice-registry/years", timeout=30.0)
 
 
 @router.get("/invoice-registry/statistics")
 async def invoice_registry_statistics(
     year: str = Query("2026"),
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("GET", "/invoice-registry/statistics", params={"year": year}, timeout=30.0)
 
@@ -1753,7 +1764,7 @@ async def invoice_registry_statistics(
 async def invoice_registry_sheet(
     year_id: str,
     q: str | None = Query(None),
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     params = {"q": q} if q and q.strip() else None
     return await _tt_json("GET", f"/invoice-registry/{year_id}", params=params, timeout=45.0)
@@ -1762,7 +1773,7 @@ async def invoice_registry_sheet(
 @router.post("/invoice-registry/2026/rows")
 async def invoice_registry_create_row(
     body: dict = Body(...),
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("POST", "/invoice-registry/2026/rows", json=body, timeout=30.0)
 
@@ -1771,7 +1782,7 @@ async def invoice_registry_create_row(
 async def invoice_registry_patch_row(
     row_id: str,
     body: dict = Body(...),
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("PATCH", f"/invoice-registry/2026/rows/{row_id}", json=body, timeout=30.0)
 
@@ -1780,7 +1791,7 @@ async def invoice_registry_patch_row(
 async def invoice_registry_put_row(
     row_id: str,
     body: dict = Body(...),
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("PUT", f"/invoice-registry/2026/rows/{row_id}", json=body, timeout=30.0)
 
@@ -1788,7 +1799,7 @@ async def invoice_registry_put_row(
 @router.delete("/invoice-registry/2026/rows/{row_id}", status_code=204)
 async def invoice_registry_delete_row(
     row_id: str,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     await _tt_json("DELETE", f"/invoice-registry/2026/rows/{row_id}", timeout=30.0)
     return None
@@ -1798,7 +1809,7 @@ async def invoice_registry_delete_row(
 async def invoice_registry_replace_rows(
     request: Request,
     body: dict = Body(...),
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     params = {}
     if str(request.query_params.get("force", "")).lower() in ("1", "true", "yes"):
@@ -1813,7 +1824,7 @@ async def invoice_registry_replace_rows(
 async def invoice_registry_save_usd(
     year_id: str,
     body: dict = Body(...),
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("PUT", f"/invoice-registry/{year_id}/usd", json=body, timeout=30.0)
 
@@ -1823,7 +1834,7 @@ async def invoice_registry_replace_archive(
     year_id: str,
     request: Request,
     body: dict = Body(...),
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     params = {}
     if str(request.query_params.get("force", "")).lower() in ("1", "true", "yes"):
@@ -1844,7 +1855,7 @@ def _invoice_actor_qs(user: dict) -> dict[str, str]:
 @router.get("/invoices/unbilled-time")
 async def invoices_unbilled_time(
     request: Request,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("GET", "/invoices/unbilled-time", params=dict(request.query_params), timeout=30.0)
 
@@ -1852,7 +1863,7 @@ async def invoices_unbilled_time(
 @router.get("/invoices/unbilled-expenses")
 async def invoices_unbilled_expenses(
     request: Request,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("GET", "/invoices/unbilled-expenses", params=dict(request.query_params), timeout=30.0)
 
@@ -1860,7 +1871,7 @@ async def invoices_unbilled_expenses(
 @router.post("/invoices/fx-rates/ensure")
 async def invoices_fx_rates_ensure(
     request: Request,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     body = await request.json()
     return await _tt_json("POST", "/invoices/fx-rates/ensure", json=body, timeout=60.0)
@@ -1869,7 +1880,7 @@ async def invoices_fx_rates_ensure(
 @router.get("/invoices/from-partner-period/preview")
 async def invoices_partner_period_preview(
     request: Request,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json(
         "GET",
@@ -1882,7 +1893,7 @@ async def invoices_partner_period_preview(
 @router.get("/invoices/stats")
 async def invoices_stats(
     request: Request,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("GET", "/invoices/stats", params=dict(request.query_params), timeout=30.0)
 
@@ -1890,7 +1901,7 @@ async def invoices_stats(
 @router.get("/invoices")
 async def invoices_list(
     request: Request,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("GET", "/invoices", params=dict(request.query_params), timeout=30.0)
 
@@ -1898,7 +1909,7 @@ async def invoices_list(
 @router.post("/invoices")
 async def invoices_create(
     request: Request,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     body = await request.json()
     return await _tt_json("POST", "/invoices", json=body, params=_invoice_actor_qs(user), timeout=60.0)
@@ -1912,7 +1923,7 @@ _INVOICE_PDF_MAX_BYTES = 25 * 1024 * 1024
 @router.get("/invoices/{invoice_id}/pdf-file")
 async def invoices_pdf_file_meta(
     invoice_id: str,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("GET", f"/invoices/{invoice_id}/pdf-file", timeout=30.0)
 
@@ -1921,7 +1932,7 @@ async def invoices_pdf_file_meta(
 async def invoices_pdf_file_content(
     invoice_id: str,
     request: Request,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     r = await _tt_request(
         "GET",
@@ -1940,7 +1951,7 @@ async def invoices_pdf_file_content(
 async def invoices_pdf_file_replace(
     invoice_id: str,
     file: UploadFile = File(...),
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     content = await file.read(_INVOICE_PDF_MAX_BYTES + 1)
     if len(content) > _INVOICE_PDF_MAX_BYTES:
@@ -1962,7 +1973,7 @@ _INVOICE_HTML_MAX_BYTES = 40 * 1024 * 1024
 @router.post("/invoice-pdf/render")
 async def invoice_pdf_render(
     request: Request,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     body = await request.body()
     if len(body) > _INVOICE_HTML_MAX_BYTES:
@@ -1986,7 +1997,7 @@ async def invoice_pdf_render(
 @router.get("/invoices/{invoice_id}/audit")
 async def invoices_audit(
     invoice_id: str,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("GET", f"/invoices/{invoice_id}/audit", timeout=30.0)
 
@@ -1995,7 +2006,7 @@ async def invoices_audit(
 async def invoices_get(
     invoice_id: str,
     request: Request,
-    _: dict = Depends(require_view_role),
+    _: dict = Depends(require_invoice_role),
 ):
     return await _tt_json(
         "GET",
@@ -2009,7 +2020,7 @@ async def invoices_get(
 async def invoices_patch(
     invoice_id: str,
     request: Request,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     body = await request.json()
     return await _tt_json(
@@ -2024,7 +2035,7 @@ async def invoices_patch(
 @router.post("/invoices/{invoice_id}/send")
 async def invoices_send(
     invoice_id: str,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     return await _tt_json("POST", f"/invoices/{invoice_id}/send", params=_invoice_actor_qs(user), timeout=30.0)
 
@@ -2032,7 +2043,7 @@ async def invoices_send(
 @router.post("/invoices/{invoice_id}/unsend")
 async def invoices_unsend(
     invoice_id: str,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     """Proxy: clear sent mark and return invoice to draft."""
     return await _tt_json("POST", f"/invoices/{invoice_id}/unsend", params=_invoice_actor_qs(user), timeout=30.0)
@@ -2042,7 +2053,7 @@ async def invoices_unsend(
 async def invoices_notify_accounting_last_page(
     invoice_id: str,
     request: Request,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     """Proxy: email last invoice page PDF to accounting after client send."""
     try:
@@ -2064,7 +2075,7 @@ async def invoices_notify_accounting_last_page(
 async def invoices_outlook_draft(
     invoice_id: str,
     request: Request,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     """Proxy to todos Outlook mail-draft (Graph) using the caller's Outlook OAuth token."""
     _ = invoice_id
@@ -2107,7 +2118,7 @@ async def invoices_outlook_draft_status(
     invoice_id: str,
     messageId: str,
     request: Request,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
     subject: str | None = None,
     createdAfter: str | None = None,
 ):
@@ -2154,7 +2165,7 @@ async def invoices_outlook_draft_status(
 async def invoices_registry_status(
     invoice_id: str,
     request: Request,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     body = await request.json()
     return await _tt_json(
@@ -2169,7 +2180,7 @@ async def invoices_registry_status(
 @router.post("/invoices/{invoice_id}/mark-viewed")
 async def invoices_mark_viewed(
     invoice_id: str,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     return await _tt_json(
         "POST",
@@ -2183,7 +2194,7 @@ async def invoices_mark_viewed(
 async def invoices_add_payment(
     invoice_id: str,
     request: Request,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     raw = await request.body()
     if not raw.strip():
@@ -2209,7 +2220,7 @@ async def invoices_add_payment(
 async def invoices_record_payment_confirmation(
     invoice_id: str,
     request: Request,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     body = await request.json()
     return await _tt_json(
@@ -2224,7 +2235,7 @@ async def invoices_record_payment_confirmation(
 @router.post("/invoices/{invoice_id}/restore")
 async def invoices_restore(
     invoice_id: str,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     return await _tt_json(
         "POST",
@@ -2237,7 +2248,7 @@ async def invoices_restore(
 @router.post("/invoices/{invoice_id}/cancel")
 async def invoices_cancel(
     invoice_id: str,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     return await _tt_json(
         "POST",
@@ -2250,7 +2261,7 @@ async def invoices_cancel(
 @router.delete("/invoices/{invoice_id}", status_code=204)
 async def invoices_delete_draft(
     invoice_id: str,
-    user: dict = Depends(require_view_role),
+    user: dict = Depends(require_invoice_role),
 ):
     r = await _tt_request(
         "DELETE",

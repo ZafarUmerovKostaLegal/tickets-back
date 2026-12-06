@@ -110,3 +110,7 @@ app.include_router(push_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(attachments_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(retention_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(secret_santa_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="kosta_daily")

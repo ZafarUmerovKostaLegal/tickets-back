@@ -39,3 +39,7 @@ app.add_middleware(
 )
 app.include_router(health.router)
 app.include_router(backup_routes.router)
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="backup")

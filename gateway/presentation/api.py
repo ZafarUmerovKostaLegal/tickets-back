@@ -174,3 +174,7 @@ app.include_router(time_tracking_routes.router)
 app.include_router(expenses_routes.router)
 app.include_router(kosta_legal_ai_routes.router)
 app.include_router(file_guard_routes.router)
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="gateway")

@@ -137,3 +137,7 @@ app.include_router(reimbursed_feed.router)
 app.include_router(cash.router)
 app.include_router(expenses.router)
 app.include_router(expense_email_action.router)
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="expenses")

@@ -28,6 +28,11 @@ def _is_self_service_path(path: str) -> bool:
     return any(p == pref or p.startswith(pref + "/") or p.startswith(pref + "?") for pref in _SELF_SERVICE_PREFIXES)
 
 
+def _is_manual_entries_path(path: str) -> bool:
+    p = (path or "").lstrip("/").lower()
+    return p == "schedule/manual-entries" or p.startswith("schedule/manual-entries/") or p.startswith("schedule/manual-entries?")
+
+
 async def vacation_access(request: Request, authorization: Optional[str] = Header(None, alias="Authorization")):
     user = await verify_bearer_and_get_user(request, authorization)
     role = (user.get("role") or "").strip()
@@ -43,7 +48,13 @@ async def vacation_access(request: Request, authorization: Optional[str] = Heade
             raise HTTPException(status_code=403, detail="Authentication required")
         return user
 
-    if method == "GET":
+    if method == "GET" and _is_manual_entries_path(rel_path):
+        if not role_in_set(role, VACATION_MANAGE_SCHEDULE) and not user_has_tt_full_ops_no_reports(user):
+            raise HTTPException(
+                status_code=403,
+                detail="Ручные записи и документы графика доступны только тем, кто ведёт график",
+            )
+    elif method == "GET":
         if not role_in_set(role, VACATION_VIEW):
             raise HTTPException(
                 status_code=403,

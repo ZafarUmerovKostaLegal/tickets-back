@@ -126,3 +126,7 @@ app.add_middleware(SqlInjectionGuardMiddleware)
 
 app.include_router(health.router)
 app.include_router(correspondence.router, prefix="/api/v1")
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="correspondence")

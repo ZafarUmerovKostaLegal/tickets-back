@@ -87,3 +87,7 @@ app.include_router(user_routes.router)
 app.include_router(role_routes.router)
 app.include_router(health.router)
 app.include_router(internal_routes.router)
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="auth")

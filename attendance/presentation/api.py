@@ -85,3 +85,7 @@ app.include_router(health.router)
 app.include_router(hikvision.router)
 app.include_router(ingest.router)
 app.include_router(settings.router)
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="attendance")

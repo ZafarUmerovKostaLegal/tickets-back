@@ -102,3 +102,7 @@ app.include_router(addin_router, prefix=API_PREFIX)
 @app.get("/health", tags=["health"])
 async def health() -> dict:
     return {"status": "ok", "service": "file_manager"}
+
+from backend_common.request_timing import RequestTimingMiddleware  # noqa: E402
+
+app.add_middleware(RequestTimingMiddleware, service_name="file_manager")
