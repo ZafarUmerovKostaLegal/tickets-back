@@ -34,14 +34,6 @@ from backend_common.media_path import safe_media_path
 from infrastructure.config import get_settings
 from infrastructure.database import get_session
 from infrastructure.auth_users import fetch_user_by_id, fetch_users_by_ids, fetch_users_by_ids_internal
-from infrastructure.expense_author_decision_notify import (
-    run_author_decision_notification_safe,
-    run_expense_paid_notification_safe,
-    run_employee_reimbursed_notification_safe,
-)
-from infrastructure.expense_payment_confirmation_notify import (
-    run_payment_confirmation_notification_safe,
-)
 from infrastructure.expense_submit_mail import (
     AttachmentEmailItem,
     ExpenseModerationEmailContext,
@@ -52,6 +44,7 @@ from infrastructure.file_storage import save_attachment
 from infrastructure.models import ExpenseRequestModel
 from infrastructure.repositories import ExpenseRepository, _MISSING, next_kl_id
 from infrastructure.tt_manager_scope import fetch_managed_scope_user_ids
+from presentation.notify_jobs import actor_of, enqueue as enqueue_notification
 from presentation.deps import (
     check_moderate_role,
     check_view_role,
@@ -783,7 +776,6 @@ async def create_expense(
 ):
     check_view_role(user)
     _require_company_expense_actor(user, body.expense_type)
-    settings = get_settings()
     amount_uzs = body.amount_uzs
     exchange_rate = body.exchange_rate
     eq = calc_equivalent(amount_uzs, exchange_rate)
@@ -844,11 +836,11 @@ async def create_expense(
     await session.commit()
     row = await repo.get_by_id(row.id, load_children=True)
     if partner:
-        partner_profile = None
-        if partner_uid is not None:
-            partner_profile = await fetch_user_by_id(settings.auth_service_url, authorization, partner_uid)
-        await _run_partner_recorded_mail(
-            _moderation_email_context(row, user, partner_profile=partner_profile, authorization=authorization),
+        await enqueue_notification(
+            "expenses.partner_recorded_mail",
+            authorization=authorization,
+            expense_id=row.id,
+            actor=actor_of(user),
         )
     return await _detail_response(row, authorization)
 
@@ -1102,15 +1094,11 @@ async def submit_expense(
         )
         await session.commit()
         row = await repo.get_by_id(expense_id, load_children=True)
-        partner_profile = None
-        if row.partner_user_id is not None:
-            partner_profile = await fetch_user_by_id(
-                settings.auth_service_url,
-                authorization,
-                row.partner_user_id,
-            )
-        await _run_partner_recorded_mail(
-            _moderation_email_context(row, user, partner_profile=partner_profile, authorization=authorization),
+        await enqueue_notification(
+            "expenses.partner_recorded_mail",
+            authorization=authorization,
+            expense_id=row.id,
+            actor=actor_of(user),
         )
         return await _detail_response(row, authorization)
 
@@ -1135,7 +1123,12 @@ async def submit_expense(
     )
     await session.commit()
     row = await repo.get_by_id(expense_id, load_children=True)
-    await _run_moderation_mail(_moderation_email_context(row, user, authorization=authorization))
+    await enqueue_notification(
+        "expenses.moderation_mail",
+        authorization=authorization,
+        expense_id=row.id,
+        actor=actor_of(user),
+    )
     return await _detail_response(row, authorization)
 
 
@@ -1186,8 +1179,8 @@ async def approve_expense(
     )
     await session.commit()
     row = await repo.get_by_id(expense_id, load_children=True)
-    await run_author_decision_notification_safe(
-        get_settings(),
+    await enqueue_notification(
+        "expenses.author_decision",
         authorization=authorization,
         author_user_id=row.created_by_user_id,
         expense_id=row.id,
@@ -1195,18 +1188,10 @@ async def approve_expense(
         reject_reason=None,
     )
     if is_employee_personal_funds_payout(row.payment_method, row.expense_type):
-        author_profile = await fetch_user_by_id(
-            get_settings().auth_service_url,
-            authorization,
-            row.created_by_user_id,
-            fallback_bearer=(get_settings().expense_auth_bearer_for_author_email or "").strip() or None,
-        )
-        await run_payment_confirmation_notification_safe(
-            get_settings(),
+        await enqueue_notification(
+            "expenses.payment_confirmation",
+            authorization=authorization,
             expense_id=row.id,
-            amount_uzs=row.amount_uzs,
-            description=row.description,
-            author_name=(author_profile or {}).get("display_name"),
         )
     return await _detail_response(row, authorization)
 
@@ -1258,8 +1243,8 @@ async def reject_expense(
     )
     await session.commit()
     row = await repo.get_by_id(expense_id, load_children=True)
-    await run_author_decision_notification_safe(
-        get_settings(),
+    await enqueue_notification(
+        "expenses.author_decision",
         authorization=authorization,
         author_user_id=row.created_by_user_id,
         expense_id=row.id,
@@ -1313,8 +1298,8 @@ async def revise_expense(
     )
     await session.commit()
     row = await repo.get_by_id(expense_id, load_children=True)
-    await run_author_decision_notification_safe(
-        get_settings(),
+    await enqueue_notification(
+        "expenses.author_decision",
         authorization=authorization,
         author_user_id=row.created_by_user_id,
         expense_id=row.id,
@@ -1367,28 +1352,15 @@ async def pay_expense(
     await sync_cash_reimbursements(session, int(user["id"]))
     await session.commit()
     row = await repo.get_by_id(expense_id, load_children=True)
-    await run_expense_paid_notification_safe(
-        get_settings(),
+    await enqueue_notification(
+        "expenses.paid",
         authorization=authorization,
-        author_user_id=row.created_by_user_id,
         expense_id=row.id,
         paid_by_user_id=int(user["id"]),
         paid_by_display_name=str(user.get("display_name") or "").strip() or None,
         paid_by_email=str(user.get("email") or "").strip() or None,
+        personal_payout=personal_payout,
     )
-    if personal_payout:
-        await run_employee_reimbursed_notification_safe(
-            get_settings(),
-            authorization=authorization,
-            author_user_id=row.created_by_user_id,
-            expense_id=row.id,
-            description=row.description,
-            amount_uzs=row.amount_uzs,
-            expense_date=row.expense_date,
-            paid_by_user_id=int(user["id"]),
-            paid_by_display_name=str(user.get("display_name") or "").strip() or None,
-            paid_by_email=str(user.get("email") or "").strip() or None,
-        )
     return await _detail_response(row, authorization)
 
 

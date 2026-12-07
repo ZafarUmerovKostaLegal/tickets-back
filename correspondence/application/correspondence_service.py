@@ -12,6 +12,8 @@ ALLOWED_DOC_TYPES = frozenset(
         "lawsuit",
         "court",
         "enforcement",
+        "decision",
+        "fine",
         "contract",
         "addendum",
         "act",

@@ -16,6 +16,8 @@ from infrastructure.schema_patches import REGISTERED_EXPENSE_SCHEMA_PATCHES
 from presentation.routes import cash, expense_email_action, expenses, health, reference, reimbursed_feed
 
 from backend_common.http_pool import install as _install_http_pool
+from backend_common.jobs import start_worker, stop_worker
+from presentation import notify_jobs as _notify_jobs  # noqa: F401 — registers the expenses.* jobs
 
 _install_http_pool()
 from backend_common.internal_auth import install_outbound as _install_internal_auth
@@ -113,7 +115,11 @@ async def lifespan(app: FastAPI):
         _log.error("Не удалось подключиться к БД после %s попыток", _STARTUP_RETRIES)
         assert last_exc is not None
         raise last_exc
-    yield
+    start_worker()
+    try:
+        yield
+    finally:
+        await stop_worker()
 
 
 app = FastAPI(

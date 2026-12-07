@@ -65,9 +65,18 @@ async def apply_leave_request_filed_by(conn: AsyncConnection) -> None:
         await conn.execute(text(sql))
 
 
+async def apply_leave_request_signed_pdf(conn: AsyncConnection) -> None:
+    for sql in (
+        "ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS pdf_signed_at TIMESTAMPTZ",
+        "ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS pdf_signed_by_name VARCHAR(500)",
+    ):
+        await conn.execute(text(sql))
+
+
 REGISTERED_VACATION_SCHEMA_PATCHES: list[tuple[str, PatchFn]] = [
     ("vacation_auth_user_and_absence_fks", apply_vacation_auth_user_and_absence_fks),
     ("vacation_leave_request_final_decision", apply_leave_request_final_decision),
     ("vacation_schedule_roster_hidden", apply_schedule_roster_hidden),
     ("leave_request_filed_by", apply_leave_request_filed_by),
+    ("leave_request_signed_pdf", apply_leave_request_signed_pdf),
 ]

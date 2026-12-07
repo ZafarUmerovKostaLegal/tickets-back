@@ -14,8 +14,7 @@ from starlette.responses import FileResponse
 from application.expense_service import is_employee_personal_funds_payout
 from backend_common.media_path import safe_media_path
 from infrastructure.config import get_settings
-from infrastructure.expense_author_decision_notify import run_author_decision_notification_safe
-from infrastructure.expense_payment_confirmation_notify import run_payment_confirmation_notification_safe
+from presentation.notify_jobs import enqueue as enqueue_notification
 from infrastructure.database import get_session
 from infrastructure.email_action_token import verify_attachment_view_token, verify_email_action_token
 from infrastructure.repositories import ExpenseRepository
@@ -203,8 +202,8 @@ async def expense_email_action(
             performed_by_user_id=uid,
         )
         await session.commit()
-        await run_author_decision_notification_safe(
-            settings,
+        await enqueue_notification(
+            "expenses.author_decision",
             authorization=None,
             author_user_id=row.created_by_user_id,
             expense_id=row.id,
@@ -212,12 +211,10 @@ async def expense_email_action(
             reject_reason=None,
         )
         if is_employee_personal_funds_payout(row.payment_method, row.expense_type):
-            await run_payment_confirmation_notification_safe(
-                settings,
+            await enqueue_notification(
+                "expenses.payment_confirmation",
+                authorization=None,
                 expense_id=row.id,
-                amount_uzs=row.amount_uzs,
-                description=row.description,
-                author_name=None,
             )
         return HTMLResponse(
             _page("Заявка утверждена", f"Расход {expense_id} отмечен как утверждённый.", True),
@@ -246,8 +243,8 @@ async def expense_email_action(
         performed_by_user_id=uid,
     )
     await session.commit()
-    await run_author_decision_notification_safe(
-        settings,
+    await enqueue_notification(
+        "expenses.author_decision",
         authorization=None,
         author_user_id=row.created_by_user_id,
         expense_id=row.id,

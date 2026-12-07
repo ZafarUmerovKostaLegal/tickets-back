@@ -1,6 +1,7 @@
-from datetime import date
+from datetime import date, datetime
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
@@ -9,13 +10,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from application.kind_legend import KIND_LEGEND_ENTRIES, KindLegendEntry
-from application.leave_request_service import ensure_current_pdf, render_and_attach_pdf
+from application.leave_request_service import (
+    MAX_SIGNED_PDF_BYTES,
+    attach_signed_pdf,
+    ensure_current_pdf,
+    render_and_attach_pdf,
+)
 from application.schedule_employee_sync import (
     audit_schedule_employees_for_year,
     sync_schedule_employees_for_year,
 )
 from backend_common.media_path import safe_media_path
 from infrastructure.auth_lookup import list_staff_users
+from presentation.routes.manual_entries import _resolve_uploader
 from infrastructure.config import get_settings
 from infrastructure.database import get_session
 from infrastructure.models import (
@@ -72,6 +79,21 @@ class LeaveDocumentOut(BaseModel):
     date_from: date
     date_to: date
     kind: str
+    signed: bool = False
+    signed_at: datetime | None = None
+    signed_by_name: str | None = None
+
+
+def _leave_document_out(req: LeaveRequest) -> "LeaveDocumentOut":
+    return LeaveDocumentOut(
+        leave_request_id=req.id,
+        date_from=req.date_from,
+        date_to=req.date_to,
+        kind=KIND_LABELS.get(req.kind_code, "unknown"),
+        signed=req.pdf_signed_at is not None,
+        signed_at=req.pdf_signed_at,
+        signed_by_name=req.pdf_signed_by_name,
+    )
 
 
 class EmployeeWithAbsencesOut(EmployeeOut):
@@ -208,14 +230,7 @@ async def _leave_documents_for_employee(
         if not any(_request_covers_day(req, d.absence_on) for d in days):
             continue
         seen.add(req.id)
-        found.append(
-            LeaveDocumentOut(
-                leave_request_id=req.id,
-                date_from=req.date_from,
-                date_to=req.date_to,
-                kind=KIND_LABELS.get(req.kind_code, "unknown"),
-            )
-        )
+        found.append(_leave_document_out(req))
     found.sort(key=lambda item: (item.date_from, item.leave_request_id))
     return found
 
@@ -457,8 +472,46 @@ async def download_employee_leave_request_pdf(
     return FileResponse(
         target,
         media_type="application/pdf",
-        filename=f"leave_request_{req.id}.pdf",
+        filename=f"leave_request_{req.id}{'_signed' if req.pdf_signed_at is not None else ''}.pdf",
     )
+
+
+@router.post(
+    "/employees/{employee_id}/leave-requests/{leave_request_id}/signed-pdf",
+    response_model=LeaveDocumentOut,
+)
+async def upload_employee_leave_request_signed_pdf(
+    employee_id: int,
+    leave_request_id: int,
+    file: Annotated[UploadFile, File()],
+    authorization: Annotated[Optional[str], Header(alias="Authorization")] = None,
+    session: AsyncSession = Depends(get_session),
+):
+    """Replace the generated application PDF with the signed scan (only schedule managers reach this: gateway)."""
+    q = (
+        select(ScheduleEmployee)
+        .options(selectinload(ScheduleEmployee.absence_days))
+        .where(ScheduleEmployee.id == employee_id)
+    )
+    employee = (await session.execute(q)).scalar_one_or_none()
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    req = await _load_employee_leave_request(session, employee, leave_request_id)
+    data = await file.read(MAX_SIGNED_PDF_BYTES + 1)
+    uploader = await _resolve_uploader(authorization)
+    try:
+        await attach_signed_pdf(
+            session,
+            req,
+            data,
+            signed_by_name=(uploader.display_name or uploader.email) if uploader else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="Не удалось сохранить файл") from exc
+    await session.commit()
+    return _leave_document_out(req)
 
 
 @router.get("/absence-days", response_model=list[AbsenceDayWithEmployeeOut])

@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.kind_legend import KIND_BY_KEY, REQUESTABLE_KIND_CODES
@@ -14,6 +14,7 @@ from application.vacation_balance import (
     get_vacation_balance,
     validate_annual_vacation_request,
 )
+from backend_common.file_retention import retire_file
 from backend_common.media_path import safe_media_path
 from infrastructure.auth_lookup import AuthUser
 from infrastructure.config import get_settings, is_managing_partner_email
@@ -32,6 +33,7 @@ from infrastructure.pdf_generation import render_leave_request_pdf
 _log = logging.getLogger("vacation.leave_request")
 _ANNUAL_KIND = KIND_BY_KEY["annual_vacation"]
 LEAVE_PDF_DOC_VERSION = 1
+MAX_SIGNED_PDF_BYTES = 25 * 1024 * 1024
 
 
 def _utc_now() -> datetime:
@@ -143,13 +145,13 @@ async def create_leave_request(
     return req
 
 
-def save_pdf_to_media(req: LeaveRequest, pdf_bytes: bytes) -> str:
+def save_pdf_to_media(req: LeaveRequest, pdf_bytes: bytes, *, signed: bool = False) -> str:
     settings = get_settings()
     base = Path(settings.media_path).resolve()
     subdir = base / "vacation_leave_requests" / str(req.created_at.year) / str(req.id)
     try:
         subdir.mkdir(parents=True, exist_ok=True)
-        name = f"leave_request_{req.id}_{uuid4().hex}.pdf"
+        name = f"leave_request_{req.id}_{'signed_' if signed else ''}{uuid4().hex}.pdf"
         target = subdir / name
         target.write_bytes(pdf_bytes)
     except OSError as e:
@@ -160,13 +162,64 @@ def save_pdf_to_media(req: LeaveRequest, pdf_bytes: bytes) -> str:
     return f"vacation_leave_requests/{req.created_at.year}/{req.id}/{name}"
 
 
+def _media_file(key: str | None) -> Path | None:
+    if not key:
+        return None
+    target = safe_media_path(get_settings().media_path, key)
+    return target if target is not None and target.is_file() else None
+
+
+def _after_commit(session: AsyncSession, action) -> None:
+    """Run ``action`` once the transaction commits (dropped on rollback), so a file is never removed while the
+    database could still point at it."""
+    sync = session.sync_session
+    pending = sync.info.get("_vacation_after_commit")
+    if pending is None:
+        pending = sync.info["_vacation_after_commit"] = []
+
+        def _run(_session) -> None:
+            for job in sync.info.pop("_vacation_after_commit", []):
+                try:
+                    job()
+                except Exception:  # noqa: BLE001
+                    _log.exception("after-commit file cleanup failed")
+
+        def _drop(_session, *_a) -> None:
+            sync.info.pop("_vacation_after_commit", None)
+            if event.contains(sync, "after_commit", _run):
+                event.remove(sync, "after_commit", _run)
+
+        event.listen(sync, "after_commit", _run, once=True)
+        event.listen(sync, "after_rollback", _drop, once=True)
+    pending.append(action)
+
+
+def _drop_generated_pdf(key: str | None) -> None:
+    """Delete a generated (unsigned) PDF for good: it is rebuilt from the request at any time, so keeping old
+    copies only fills the disk."""
+    target = _media_file(key)
+    if target is None:
+        return
+    try:
+        target.unlink()
+    except OSError as e:
+        _log.warning("could not delete generated leave PDF %s: %s", target, e)
+
+
 async def render_and_attach_pdf(
     session: AsyncSession,
     req: LeaveRequest,
 ) -> bytes:
+    if req.pdf_signed_at is not None:
+        signed = _media_file(req.pdf_storage_key)
+        if signed is not None:
+            return signed.read_bytes()
     pdf_bytes = render_leave_request_pdf(req)
     try:
+        previous_key = req.pdf_storage_key
         key = save_pdf_to_media(req, pdf_bytes)
+        if previous_key and previous_key != key:
+            _after_commit(session, lambda: _drop_generated_pdf(previous_key))
         req.pdf_storage_key = key
         req.pdf_doc_version = LEAVE_PDF_DOC_VERSION
         req.updated_at = _utc_now()
@@ -183,10 +236,49 @@ async def ensure_current_pdf(session: AsyncSession, req: LeaveRequest) -> bool:
     Нужно для заявок, чьи PDF были сохранены до того, как в шапке заявления
     стали печатать управляющего партнёра.
     """
+    if req.pdf_signed_at is not None:
+        return False
     if (req.pdf_doc_version or 0) >= LEAVE_PDF_DOC_VERSION:
         return False
     await render_and_attach_pdf(session, req)
     return True
+
+
+async def attach_signed_pdf(
+    session: AsyncSession,
+    req: LeaveRequest,
+    pdf_bytes: bytes,
+    *,
+    signed_by_name: str | None,
+) -> LeaveRequest:
+    """Replace the request's PDF with the signed scan.
+
+    The generated (unsigned) PDF is deleted: it can be rebuilt from the request. A previously uploaded signed
+    file is a user's original, so it is retired (kept in ``.deleted``) like every other uploaded file.
+    """
+    if not pdf_bytes:
+        raise ValueError("Файл пустой")
+    if len(pdf_bytes) > MAX_SIGNED_PDF_BYTES:
+        raise ValueError(f"Файл больше {MAX_SIGNED_PDF_BYTES // (1024 * 1024)} МБ")
+    if not pdf_bytes.lstrip()[:5].startswith(b"%PDF-"):
+        raise ValueError("Нужен файл PDF")
+    previous_key = req.pdf_storage_key
+    was_signed = req.pdf_signed_at is not None
+    key = save_pdf_to_media(req, pdf_bytes, signed=True)
+    now = _utc_now()
+    req.pdf_storage_key = key
+    req.pdf_doc_version = LEAVE_PDF_DOC_VERSION
+    req.pdf_signed_at = now
+    req.pdf_signed_by_name = (signed_by_name or "").strip()[:500] or None
+    req.updated_at = now
+    session.add(req)
+    await session.flush()
+    if previous_key and previous_key != key:
+        if was_signed:
+            _after_commit(session, lambda: retire_file(_media_file(previous_key)))
+        else:
+            _after_commit(session, lambda: _drop_generated_pdf(previous_key))
+    return req
 
 
 async def apply_partner_decision(

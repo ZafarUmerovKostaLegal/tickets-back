@@ -130,6 +130,9 @@ class LeaveRequest(Base):
 
     pdf_storage_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
     pdf_doc_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", default=0)
+    # Set when the generated PDF was replaced by a signed scan; the signed file is never regenerated.
+    pdf_signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pdf_signed_by_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
     email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
