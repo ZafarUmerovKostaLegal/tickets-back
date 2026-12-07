@@ -18,6 +18,7 @@ def env(monkeypatch):
 
     import infrastructure.tt_directory as tt
     import presentation.common as common
+    import presentation.monitoring_lock as monitoring_lock
     from infrastructure import mirror
     from presentation.api import app
     from presentation.deps import Viewer, get_viewer
@@ -35,6 +36,7 @@ def env(monkeypatch):
 
     monkeypatch.setattr(common, "load_directory", fake_directory)
     monkeypatch.setattr(common, "my_project_ids", fake_projects)
+    monkeypatch.setattr(monitoring_lock, "configured_password", lambda: "test-monitoring")
     app.dependency_overrides[get_viewer] = lambda: Viewer(1, "Partner P", True, False, "Bearer x")
     mirror.install_tracking()
     with TestClient(app) as client:
@@ -78,10 +80,11 @@ def test_tree_mirrors_client_matter_folders_and_files(env):
     assert (matter_dir / "Договоры" / "SPA.docx").read_bytes() == b"share purchase v2"
     assert not (matter_dir / "Договоры" / "Bad_name_.pdf").exists()  # documents in the trash leave the tree
 
-    stats = client.get(f"{base}/stats").json()
+    unlocked = {"X-Monitoring-Token": client.post(f"{base}/stats/unlock", json={"password": "test-monitoring"}).json()["token"]}
+    stats = client.get(f"{base}/stats", headers=unlocked).json()
     assert stats["disk"]["totalBytes"] > 0 and stats["disk"]["level"] in {"ok", "warning", "critical"}
     assert stats["uniqueBytes"] >= len(b"share purchase v2")
-    rebuilt = client.post(f"{base}/stats/tree/rebuild").json()
+    rebuilt = client.post(f"{base}/stats/tree/rebuild", headers=unlocked).json()
     assert rebuilt["matters"] >= 1 and rebuilt["tree"]["lastFullSyncAt"]
     assert (matter_dir / "Договоры" / "SPA.docx").is_file()
     assert (root / ".index.json").is_file() and (root / "README.txt").is_file()

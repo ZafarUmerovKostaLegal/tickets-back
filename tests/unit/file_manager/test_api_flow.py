@@ -13,6 +13,7 @@ def env(monkeypatch):
 
     import infrastructure.tt_directory as tt
     import presentation.common as common
+    import presentation.monitoring_lock as monitoring_lock
     import presentation.routes.admin as admin
     from presentation.api import app
     from presentation.deps import Viewer, get_viewer
@@ -38,6 +39,7 @@ def env(monkeypatch):
     monkeypatch.setattr(common, "load_directory", fake_directory)
     monkeypatch.setattr(common, "my_project_ids", fake_projects)
     monkeypatch.setattr(admin, "project_assignees", fake_assignees)
+    monkeypatch.setattr(monitoring_lock, "configured_password", lambda: "test-monitoring")
     app.dependency_overrides[get_viewer] = lambda: state["viewer"]
     with TestClient(app) as client:
         yield client, state, Viewer
@@ -123,7 +125,7 @@ def test_matter_workflow(env):
     assert client.post(f"{base}/trash/folder/{folder_id}/restore").status_code == 200
     assert client.get(f"{base}/documents/{doc['id']}").status_code == 200
 
-    stats = client.get(f"{base}/stats").json()
+    stats = client.get(f"{base}/stats", headers={"X-Monitoring-Token": client.post(f"{base}/stats/unlock", json={"password": "test-monitoring"}).json()["token"]}).json()
     assert stats["documents"] == 2 and stats["deniedDay"] >= 2
     security = client.get(f"{base}/matters/m1/security").json()
     assert security["effective"][0]["level"] == "deny"
@@ -332,7 +334,7 @@ def test_erase_deletes_for_good_and_frees_unshared_files(env):
         assert client.delete(f"{base}/documents/{doc['id']}").status_code == 200
     trash = {item["id"]: item for item in client.get(f"{base}/trash").json()["items"]}
     assert trash[gone["id"]]["storedBytes"] == len(b"unique bytes to erase")
-    assert client.get(f"{base}/stats").json()["trashBytes"] >= len(b"unique bytes to erase")
+    assert client.get(f"{base}/stats", headers={"X-Monitoring-Token": client.post(f"{base}/stats/unlock", json={"password": "test-monitoring"}).json()["token"]}).json()["trashBytes"] >= len(b"unique bytes to erase")
 
     state["viewer"] = Viewer(2, "Lawyer L", False, False, "Bearer y")
     assert client.delete(f"{base}/trash/document/{gone['id']}/erase").status_code in (403, 404)

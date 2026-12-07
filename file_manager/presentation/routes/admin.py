@@ -39,6 +39,7 @@ from presentation.common import (
     require_matter,
     template,
 )
+from presentation import monitoring_lock
 from presentation.deps import Viewer, get_viewer
 from presentation.routes.documents import _audit_out
 
@@ -479,12 +480,36 @@ async def audit_log(
     return {"items": [_audit_out(row) for row in rows], "total": total}
 
 
-@router.get("/stats")
-async def monitoring_stats(
+class MonitoringUnlockIn(BaseModel):
+    password: str = Field(default="", max_length=500)
+
+
+@router.post("/stats/unlock")
+async def unlock_monitoring(
+    body: MonitoringUnlockIn,
     session: AsyncSession = Depends(get_session),
     viewer: Viewer = Depends(get_viewer),
 ):
+    """Check the monitoring password and hand out a short-lived token for /stats."""
     await require_manager(viewer)
+    try:
+        result = monitoring_lock.unlock(viewer, body.password)
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            audit(session, viewer, "denied", kind="monitoring", target_id="monitoring",
+                  target_name="Мониторинг", detail="Неверный пароль мониторинга")
+            await session.commit()
+        raise
+    audit(session, viewer, "monitoring_unlock", kind="monitoring", target_id="monitoring", target_name="Мониторинг")
+    await session.commit()
+    return result
+
+
+@router.get("/stats")
+async def monitoring_stats(
+    session: AsyncSession = Depends(get_session),
+    viewer: Viewer = Depends(monitoring_lock.require_monitoring_unlock),
+):
     stamp = now()
     day = stamp - timedelta(days=1)
     week = stamp - timedelta(days=7)
@@ -567,9 +592,8 @@ async def monitoring_stats(
 
 
 @router.post("/stats/tree/rebuild")
-async def rebuild_tree(viewer: Viewer = Depends(get_viewer)):
+async def rebuild_tree(viewer: Viewer = Depends(monitoring_lock.require_monitoring_unlock)):
     """Rebuild the readable Client / Matter tree on the server from the database."""
-    await require_manager(viewer)
     result = await mirror.sync_all(async_session_factory)
     return {**result, "tree": mirror.status()}
 

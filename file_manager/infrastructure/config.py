@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     mirror_full_sync_minutes: int = Field(default=60, validation_alias=AliasChoices("FILE_MANAGER_MIRROR_FULL_SYNC_MINUTES", "mirror_full_sync_minutes"))
     disk_warn_percent: float = Field(default=80.0, validation_alias=AliasChoices("FILE_MANAGER_DISK_WARN_PERCENT", "disk_warn_percent"))
     disk_critical_percent: float = Field(default=90.0, validation_alias=AliasChoices("FILE_MANAGER_DISK_CRITICAL_PERCENT", "disk_critical_percent"))
+    # Separate password in front of the monitoring page (presentation/monitoring_lock.py). Empty = page closed.
+    monitoring_password: str = Field(default="", validation_alias=AliasChoices("FILE_MANAGER_MONITORING_PASSWORD", "monitoring_password"))
     upload_session_ttl_hours: int = Field(
         default=48,
         validation_alias=AliasChoices("FILE_MANAGER_UPLOAD_TTL_HOURS", "upload_session_ttl_hours"),
