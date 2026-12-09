@@ -422,7 +422,7 @@ async def _resolve_partner_user_id(
     profile = await fetch_user_by_id(settings.auth_service_url, authorization, partner_user_id)
     if not profile:
         raise HTTPException(status_code=404, detail="Партнёр не найден")
-    if not is_partner_org_role(profile.get("role")):
+    if not is_partner_org_role(profile.get("role"), profile.get("position")):
         raise HTTPException(status_code=400, detail="Выбранный пользователь не является партнёром")
     return partner_user_id
 

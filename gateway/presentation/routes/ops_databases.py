@@ -15,6 +15,7 @@ from presentation.routes.users import (
     _get_current_user_optional,
 )
 from fastapi import Header
+from backend_common.org_access import user_role_allowed
 
 router = APIRouter(prefix="/ops", tags=["ops"])
 
@@ -25,8 +26,7 @@ async def require_ops_databases_admin(
 ):
     """Main Admin / Administrator only — Partner cannot see DB topology."""
     user = await _get_current_user_optional(request, authorization)
-    role = (user.get("role") or "").strip()
-    if role not in {MAIN_ADMIN_ROLE, ADMIN_ROLE}:
+    if not user_role_allowed(user, {MAIN_ADMIN_ROLE, ADMIN_ROLE}):
         raise HTTPException(
             status_code=403,
             detail="Only Main Administrator or Administrator can view database ops",

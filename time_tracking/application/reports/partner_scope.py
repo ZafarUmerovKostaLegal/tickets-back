@@ -2,12 +2,9 @@
 from __future__ import annotations
 
 from fastapi import HTTPException
+from backend_common.org_access import user_role_allowed
 
 _MANAGE_ROLES_TIME_ENTRIES = frozenset({"Главный администратор", "Администратор", "Партнер"})
-
-
-def _org_role(viewer: dict) -> str:
-    return (viewer.get("role") or "").strip()
 
 
 def normalize_partner_pending_scope(scope: str | None) -> str:
@@ -30,7 +27,7 @@ def viewer_can_view_all_pending_partner_confirmations(viewer: dict) -> bool:
     ).strip()
     if tt_role == "manager":
         return True
-    if _org_role(viewer) in _MANAGE_ROLES_TIME_ENTRIES:
+    if user_role_allowed(viewer, _MANAGE_ROLES_TIME_ENTRIES):
         return True
     if _viewer_permissions(viewer).get("time_tracking_can_manage_org_users") is True:
         return True

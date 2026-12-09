@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from backend_common.org_access import is_partner_equivalent
 
 LEVELS: tuple[str, ...] = ("none", "read", "edit", "manage")
 ACL_LEVELS: frozenset[str] = frozenset({"read", "edit", "manage", "deny"})
@@ -31,11 +32,8 @@ def is_super_admin(role: str | None) -> bool:
 
 
 def is_partner(role: str | None, position: str | None) -> bool:
-    for raw in (role, position):
-        key = _norm(raw)
-        if "партнер" in key or "partner" in key:
-            return True
-    return False
+    """Партнёр по роли или должности (Partner / IT specialist)."""
+    return is_partner_equivalent(role, position)
 
 
 def is_manager(role: str | None, position: str | None) -> bool:

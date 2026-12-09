@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from backend_common.org_access import is_main_admin, role_allowed
 from backend_common.tt_position_access import position_has_tt_full_ops_no_reports
 
 RBAC_UI_VERSION = 1
@@ -166,14 +167,9 @@ def normalize_role_key(role: str) -> str:
     return (role or "").strip().lower().replace("ё", "е")
 
 
-def role_in_set(role: str, allowed: frozenset[str]) -> bool:
-    rk = normalize_role_key(role)
-    if not rk:
-        return False
-    for a in allowed:
-        if normalize_role_key(a) == rk:
-            return True
-    return False
+def role_in_set(role: str, allowed: frozenset[str], position: Optional[str] = None) -> bool:
+    """Главный администратор проходит любой набор; должность «IT specialist» — там, где разрешён партнёр."""
+    return role_allowed(role, allowed, position)
 
 
 def build_ui_permissions(
@@ -188,33 +184,36 @@ def build_ui_permissions(
     is_tt_manager = tt == "manager"
     pos_tt_ops = position_has_tt_full_ops_no_reports(position)
 
+    def role_in_set_p(allowed: frozenset[str]) -> bool:
+        return role_in_set(r or "", allowed, position)
+
     caps: dict[str, Any] = {
         "v": RBAC_UI_VERSION,
-        "can_view_user_directory": role_in_set(r, USERS_VIEW_DIRECTORY),
-        "can_manage_users_block_archive": role_in_set(r, USERS_MANAGE_BLOCK_ARCHIVE),
-        "can_assign_org_roles": role_in_set(r, USERS_ASSIGN_ORG_ROLES),
-        "can_assign_main_administrator_role": normalize_role_key(r) == normalize_role_key(MAIN_ADMIN),
-        "tickets_can_view_all_org": role_in_set(r, TICKETS_CROSS_USER),
-        "attendance_can_view": role_in_set(r, ATTENDANCE_VIEW),
-        "attendance_can_edit_workday_settings": role_in_set(r, ATTENDANCE_WORKDAY_WRITE),
-        "attendance_can_manage_hikvision_mappings": role_in_set(r, ATTENDANCE_HIKVISION_MAPPINGS),
-        "vacation_can_view": role_in_set(r, VACATION_VIEW),
-        "vacation_can_manage_schedule": role_in_set(r, VACATION_MANAGE_SCHEDULE)
+        "can_view_user_directory": role_in_set_p(USERS_VIEW_DIRECTORY),
+        "can_manage_users_block_archive": role_in_set_p(USERS_MANAGE_BLOCK_ARCHIVE),
+        "can_assign_org_roles": role_in_set_p(USERS_ASSIGN_ORG_ROLES),
+        "can_assign_main_administrator_role": is_main_admin(r),
+        "tickets_can_view_all_org": role_in_set_p(TICKETS_CROSS_USER),
+        "attendance_can_view": role_in_set_p(ATTENDANCE_VIEW),
+        "attendance_can_edit_workday_settings": role_in_set_p(ATTENDANCE_WORKDAY_WRITE),
+        "attendance_can_manage_hikvision_mappings": role_in_set_p(ATTENDANCE_HIKVISION_MAPPINGS),
+        "vacation_can_view": role_in_set_p(VACATION_VIEW),
+        "vacation_can_manage_schedule": role_in_set_p(VACATION_MANAGE_SCHEDULE)
         or position_has_tt_full_ops_no_reports(position),
-        "expenses_can_view": role_in_set(r, EXPENSES_VIEW),
-        "expenses_can_moderate": role_in_set(r, EXPENSES_MODERATE),
-        "expenses_can_admin_edit": role_in_set(r, EXPENSES_ADMIN_EDIT),
-        "time_tracking_can_view_directory": role_in_set(r, TIME_TRACKING_VIEW_DIRECTORY) or pos_tt_ops,
-        "time_tracking_can_manage_org_users": role_in_set(r, TIME_TRACKING_MANAGE_ORG) or pos_tt_ops,
-        "time_tracking_can_view_time_entries_scope": role_in_set(r, _VIEW_TIME_ENTRIES) or pos_tt_ops,
-        "time_tracking_can_manage_time_entries_scope": role_in_set(r, _MANAGE_TIME_ENTRIES) or pos_tt_ops,
-        "time_tracking_can_view_reports": (role_in_set(r, _VIEW_TIME_ENTRIES) and not pos_tt_ops),
+        "expenses_can_view": role_in_set_p(EXPENSES_VIEW),
+        "expenses_can_moderate": role_in_set_p(EXPENSES_MODERATE),
+        "expenses_can_admin_edit": role_in_set_p(EXPENSES_ADMIN_EDIT),
+        "time_tracking_can_view_directory": role_in_set_p(TIME_TRACKING_VIEW_DIRECTORY) or pos_tt_ops,
+        "time_tracking_can_manage_org_users": role_in_set_p(TIME_TRACKING_MANAGE_ORG) or pos_tt_ops,
+        "time_tracking_can_view_time_entries_scope": role_in_set_p(_VIEW_TIME_ENTRIES) or pos_tt_ops,
+        "time_tracking_can_manage_time_entries_scope": role_in_set_p(_MANAGE_TIME_ENTRIES) or pos_tt_ops,
+        "time_tracking_can_view_reports": (role_in_set_p(_VIEW_TIME_ENTRIES) and not pos_tt_ops),
         "time_tracking_is_tt_user": is_tt_user,
         "time_tracking_is_tt_manager": is_tt_manager,
-        "inventory_can_write": role_in_set(r, INVENTORY_WRITE),
-        "notifications_can_write": role_in_set(r, NOTIFICATIONS_WRITE),
-        "hourly_rates_can_view": role_in_set(r, HOURLY_VIEW) or pos_tt_ops,
-        "hourly_rates_can_manage": role_in_set(r, HOURLY_MANAGE) or pos_tt_ops,
-        "hourly_rates_admin_only_operations": role_in_set(r, HOURLY_ADMIN_RATES),
+        "inventory_can_write": role_in_set_p(INVENTORY_WRITE),
+        "notifications_can_write": role_in_set_p(NOTIFICATIONS_WRITE),
+        "hourly_rates_can_view": role_in_set_p(HOURLY_VIEW) or pos_tt_ops,
+        "hourly_rates_can_manage": role_in_set_p(HOURLY_MANAGE) or pos_tt_ops,
+        "hourly_rates_admin_only_operations": role_in_set_p(HOURLY_ADMIN_RATES),
     }
     return caps

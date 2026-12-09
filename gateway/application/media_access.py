@@ -8,6 +8,7 @@ import httpx
 from fastapi import HTTPException
 
 from infrastructure.config import get_settings
+from backend_common.org_access import user_role_allowed
 
 # These trees already have dedicated download APIs with real ACL.
 # Serving them via the generic media route would bypass membership / ownership checks.
@@ -76,7 +77,7 @@ async def assert_ticket_attachment_readable(filename: str, user: dict) -> None:
     if not safe_name or safe_name in {".", ".."}:
         raise HTTPException(status_code=404, detail="Attachment not found")
 
-    if (user or {}).get("role") in _TICKETS_FULL_ACCESS:
+    if user_role_allowed(user, _TICKETS_FULL_ACCESS):
         return
 
     settings = get_settings()

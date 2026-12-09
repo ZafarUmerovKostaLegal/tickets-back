@@ -42,10 +42,6 @@ from infrastructure.repository_entries import TimeEntryRepository
 from infrastructure.repository_reports import ReportSnapshotRepository
 
 
-def _org_role(viewer: dict) -> str:
-    return (viewer.get("role") or "").strip()
-
-
 def _viewer_id(viewer: dict) -> int:
     uid = viewer.get("id")
     if uid is None:

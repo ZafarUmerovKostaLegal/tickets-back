@@ -8,6 +8,7 @@ from fastapi import Request
 
 from infrastructure.auth_upstream import access_token_from_request, auth_service_request
 from infrastructure.config import Settings
+from backend_common.org_access import is_partner_equivalent
 
 _log = logging.getLogger(__name__)
 
@@ -21,11 +22,8 @@ def _normalize_role_key(role: str | None) -> str:
 
 
 def is_partner_org_role(role: str | None, position: str | None = None) -> bool:
-    kr = _normalize_role_key(role)
-    if "партнер" in kr or "partner" in kr:
-        return True
-    kp = _normalize_role_key(position)
-    return "партнер" in kp or "partner" in kp
+    """Партнёр по роли или должности (Partner / IT specialist)."""
+    return is_partner_equivalent(role, position)
 
 
 async def fetch_auth_user_public(

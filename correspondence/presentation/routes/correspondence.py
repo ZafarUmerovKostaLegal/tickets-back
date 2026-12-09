@@ -57,6 +57,7 @@ from presentation.schemas import (
     SubmitReviewBody,
     UserSnippetOut,
 )
+from backend_common.org_access import user_is_main_admin
 
 router = APIRouter(prefix="/correspondence", tags=["correspondence"])
 _log = logging.getLogger(__name__)
@@ -273,6 +274,8 @@ def _assert_author_or_manage(row: CorrespondenceDocumentModel, user: dict) -> No
 
 
 def _assert_assigned_partner(row: CorrespondenceDocumentModel, user: dict) -> None:
+    if user_is_main_admin(user):
+        return
     uid = int(user["id"])
     if row.partner_user_id == uid and is_partner_org_role(user.get("role"), user.get("position")):
         return

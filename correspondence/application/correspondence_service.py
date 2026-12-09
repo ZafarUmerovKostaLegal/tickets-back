@@ -1,3 +1,4 @@
+from backend_common.org_access import is_partner_equivalent
 
 ALLOWED_DIRECTIONS = frozenset({"incoming", "outgoing"})
 ALLOWED_DOC_TYPES = frozenset(
@@ -77,12 +78,8 @@ def _normalize_role_key(role: str | None) -> str:
 
 
 def is_partner_org_role(role: str | None, position: str | None = None) -> bool:
-    """Match partner by role or position (RU/EN, substring — same idea as frontend)."""
-    kr = _normalize_role_key(role)
-    if "партнер" in kr or "partner" in kr:
-        return True
-    kp = _normalize_role_key(position)
-    return "партнер" in kp or "partner" in kp
+    """Партнёр по роли или должности (Partner / IT specialist) — как на фронтенде."""
+    return is_partner_equivalent(role, position)
 
 
 def normalize_doc_type(value: str | None) -> str:

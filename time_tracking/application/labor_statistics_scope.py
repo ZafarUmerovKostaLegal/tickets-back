@@ -9,6 +9,7 @@ from application.project_partner_requirement import (
     user_satisfies_partner_rule,
 )
 from application.report_viewer_scope import _REPORTS_UNSCOPED_ROLES, viewer_sees_all_report_projects
+from backend_common.org_access import user_role_allowed
 
 
 LaborScopeMode = Literal["all", "partner", "lawyer"]
@@ -37,7 +38,7 @@ def viewer_has_full_labor_statistics_access(viewer: dict) -> bool:
     """Admins / explicit scope permission — all teams. Partners do not qualify."""
     if _viewer_permissions(viewer).get("time_tracking_can_view_time_entries_scope"):
         return True
-    return _org_role(viewer) in _FULL_LABOR_STATS_ROLES
+    return user_role_allowed(viewer, _FULL_LABOR_STATS_ROLES)
 
 
 def viewer_is_team_leader_scope(viewer: dict) -> bool:

@@ -49,19 +49,19 @@ async def vacation_access(request: Request, authorization: Optional[str] = Heade
         return user
 
     if method == "GET" and _is_manual_entries_path(rel_path):
-        if not role_in_set(role, VACATION_MANAGE_SCHEDULE) and not user_has_tt_full_ops_no_reports(user):
+        if not role_in_set(role, VACATION_MANAGE_SCHEDULE, user.get("position")) and not user_has_tt_full_ops_no_reports(user):
             raise HTTPException(
                 status_code=403,
                 detail="Ручные записи и документы графика доступны только тем, кто ведёт график",
             )
     elif method == "GET":
-        if not role_in_set(role, VACATION_VIEW):
+        if not role_in_set(role, VACATION_VIEW, user.get("position")):
             raise HTTPException(
                 status_code=403,
                 detail="Only authenticated staff roles can view the absence schedule",
             )
     elif method in ("POST", "PATCH", "DELETE"):
-        if not role_in_set(role, VACATION_MANAGE_SCHEDULE) and not user_has_tt_full_ops_no_reports(user):
+        if not role_in_set(role, VACATION_MANAGE_SCHEDULE, user.get("position")) and not user_has_tt_full_ops_no_reports(user):
             raise HTTPException(
                 status_code=403,
                 detail="Only administrators, partners and office managers can modify the absence schedule",

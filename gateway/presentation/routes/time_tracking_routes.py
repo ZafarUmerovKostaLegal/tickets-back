@@ -77,6 +77,7 @@ from presentation.routes.time_tracking_te_proxy import (
     time_entries_patch_gateway,
     time_entry_edit_unlock_gateway,
 )
+from backend_common.org_access import user_role_allowed
 
 router = APIRouter(prefix="/api/v1/time-tracking", tags=["time_tracking"])
 
@@ -135,26 +136,22 @@ def _alias_free_payload(body: BaseModel, label: str, *, exclude_unset: bool = Fa
         raise HTTPException(status_code=500, detail=f"Invalid {label} payload: {exc}") from exc
 
 
-def _org_role(user: dict) -> str:
-    return (user.get("role") or "").strip()
-
-
 def _can_view_tt(user: dict) -> bool:
     if user_has_tt_full_ops_no_reports(user):
         return True
-    return _org_role(user) in {
+    return user_role_allowed(user, {
         "Главный администратор",
         "Администратор",
         "Партнер",
         "IT отдел",
         "Офис менеджер",
-    }
+    })
 
 
 def _can_manage_tt(user: dict) -> bool:
     if user_has_tt_full_ops_no_reports(user):
         return True
-    return _org_role(user) in {"Главный администратор", "Администратор", "Партнер"}
+    return user_role_allowed(user, {"Главный администратор", "Администратор", "Партнер"})
 
 
 def _can_view_tt_reports(user: dict) -> bool:
@@ -378,7 +375,6 @@ async def require_grant_time_entry_unlock(
 ):
 
     rid = _current_auth_user_id(user)
-    role = _org_role(user)
     if rid == auth_user_id and not _can_manage_tt(user):
         raise HTTPException(
             status_code=403,
@@ -791,8 +787,7 @@ async def proxy_patch_auth_profile(
 @router.get("/users/partners")
 async def list_partner_users(user: dict = Depends(require_view_time_tracking_user_directory)):
 
-    role = (user.get("role") or "").strip()
-    if role in _VIEW_ROLES_TIME_ENTRIES:
+    if user_role_allowed(user, _VIEW_ROLES_TIME_ENTRIES):
         return await _tt_json("GET", "/users/partners")
     mid = _current_auth_user_id(user)
     tt_role = await _fetch_time_tracking_user_role(mid)
@@ -803,8 +798,7 @@ async def list_partner_users(user: dict = Depends(require_view_time_tracking_use
 
 @router.get("/users")
 async def list_users(user: dict = Depends(require_view_time_tracking_user_directory)):
-    role = (user.get("role") or "").strip()
-    if role in _VIEW_ROLES_TIME_ENTRIES:
+    if user_role_allowed(user, _VIEW_ROLES_TIME_ENTRIES):
         return await _tt_json("GET", "/users")
     mid = _current_auth_user_id(user)
     tt_role = await _fetch_time_tracking_user_role(mid)
@@ -817,9 +811,8 @@ async def list_users(user: dict = Depends(require_view_time_tracking_user_direct
 @router.get("/users/{auth_user_id:int}")
 async def get_user(auth_user_id: int, user: dict = Depends(require_view_time_tracking_user_directory)):
     """One time-tracking user (also staff without a portal account): same visibility as the user list."""
-    role = (user.get("role") or "").strip()
     mid = _current_auth_user_id(user)
-    if role in _VIEW_ROLES_TIME_ENTRIES or auth_user_id == mid:
+    if user_role_allowed(user, _VIEW_ROLES_TIME_ENTRIES) or auth_user_id == mid:
         return await _tt_json("GET", f"/users/{auth_user_id}")
     if await _fetch_time_tracking_user_role(mid) == "manager":
         scope = await _tt_json("GET", f"/users/managed-scope/{mid}")
@@ -833,8 +826,7 @@ async def upsert_user(
     body: UserUpsertBody,
     user: dict = Depends(get_current_user),
 ):
-    org_role = (user.get("role") or "").strip()
-    if org_role in {"Главный администратор", "Администратор", "Партнер"}:
+    if user_role_allowed(user, {"Главный администратор", "Администратор", "Партнер"}):
         payload = _alias_free_payload(body, "user upsert")
         return await _tt_json("POST", "/users", json=payload)
 

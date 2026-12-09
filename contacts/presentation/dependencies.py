@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import Depends, Header, HTTPException
 
 from infrastructure.upstream import auth_get
+from backend_common.org_access import user_role_allowed
 
 HIDDEN_EMAILS = frozenset({"admin@local"})
 HIDDEN_LOCAL_PARTS = frozenset({"admin", "info"})
@@ -12,10 +13,6 @@ HIDDEN_DISPLAY_NAMES = frozenset({"главный администратор"})
 
 MANAGE_ORG_ROLES = frozenset({"главный администратор", "администратор", "партнер", "партнёр"})
 INTERNAL_EXTENSION_WRITE_ROLES = MANAGE_ORG_ROLES | frozenset({"it отдел", "офис менеджер"})
-
-
-def _norm_role(role: str | None) -> str:
-    return (role or "").strip().lower().replace("ё", "е")
 
 
 def is_hidden_system_user(user: dict[str, Any]) -> bool:
@@ -55,9 +52,9 @@ def require_client_contacts_view(user: dict[str, Any] = Depends(get_current_user
     tt = _tt_role(user)
     if tt in {"user", "manager"}:
         return user
-    if _norm_role(user.get("role")) in MANAGE_ORG_ROLES:
+    if user_role_allowed(user, MANAGE_ORG_ROLES):
         return user
-    if _norm_role(user.get("role")) in {"it отдел", "офис менеджер"}:
+    if user_role_allowed(user, {"it отдел", "офис менеджер"}):
         return user
     raise HTTPException(
         status_code=403,
@@ -66,7 +63,7 @@ def require_client_contacts_view(user: dict[str, Any] = Depends(get_current_user
 
 
 def require_client_contacts_manage(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
-    if _norm_role(user.get("role")) in MANAGE_ORG_ROLES:
+    if user_role_allowed(user, MANAGE_ORG_ROLES):
         return user
     raise HTTPException(status_code=403, detail="Only administrators and partners can manage client contacts")
 
@@ -74,7 +71,7 @@ def require_client_contacts_manage(user: dict[str, Any] = Depends(get_current_us
 def require_internal_extensions_manage(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     if user.get("is_archived"):
         raise HTTPException(status_code=403, detail="Archived users cannot manage the directory")
-    if _norm_role(user.get("role")) in INTERNAL_EXTENSION_WRITE_ROLES:
+    if user_role_allowed(user, INTERNAL_EXTENSION_WRITE_ROLES):
         return user
     raise HTTPException(
         status_code=403,

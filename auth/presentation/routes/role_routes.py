@@ -13,7 +13,6 @@ from application.use_cases import (
     SetRolePermissionsUseCase,
 )
 from application.ports import RoleRepositoryPort
-from domain.roles import Role
 from infrastructure.database import get_session
 from infrastructure.repositories import UserRepository, RoleRepository
 from presentation.schemas import (
@@ -25,6 +24,7 @@ from presentation.schemas import (
 )
 from presentation.routes.user_routes import get_current_user
 from domain.entities import User
+from backend_common.org_access import user_is_main_admin
 
 router = APIRouter(prefix="/roles", tags=["roles"])
 
@@ -35,7 +35,7 @@ def get_role_repo(session: AsyncSession = Depends(get_session)) -> RoleRepositor
 
 def require_main_admin(current_user: User = Depends(get_current_user)) -> User:
 
-    if (current_user.role or "").strip() != Role.MAIN_ADMIN.value:
+    if not user_is_main_admin(current_user):
         raise HTTPException(status_code=403, detail="Only Main Administrator can manage roles")
     return current_user
 

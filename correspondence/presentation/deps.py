@@ -4,6 +4,7 @@ import httpx
 from fastapi import Header, HTTPException
 
 from infrastructure.config import get_settings
+from backend_common.org_access import user_role_allowed
 
 ROLES_VIEW = {
     "Главный администратор",
@@ -27,14 +28,9 @@ def _normalize_role_key(role: str) -> str:
     return (role or "").strip().lower().replace("ё", "е")
 
 
-def _role_in_set(role: str, allowed: set[str]) -> bool:
-    rk = _normalize_role_key(role)
-    if not rk:
-        return False
-    for a in allowed:
-        if _normalize_role_key(a) == rk:
-            return True
-    return False
+def _user_in_roles(user: dict, allowed: set[str]) -> bool:
+    """Главный администратор — везде; должность «IT specialist» — там, где партнёр."""
+    return user_role_allowed(user, allowed)
 
 
 async def get_current_user(authorization: Optional[str] = Header(None, alias="Authorization")):
@@ -58,12 +54,12 @@ async def get_current_user(authorization: Optional[str] = Header(None, alias="Au
 
 
 def check_view_role(user: dict) -> None:
-    if not _role_in_set(user.get("role") or "", ROLES_VIEW):
+    if not _user_in_roles(user, ROLES_VIEW):
         raise HTTPException(status_code=403, detail="Недостаточно прав для раздела корреспонденции")
 
 
 def check_manage_role(user: dict) -> None:
-    if not _role_in_set(user.get("role") or "", ROLES_MANAGE):
+    if not _user_in_roles(user, ROLES_MANAGE):
         raise HTTPException(
             status_code=403,
             detail="Действие доступно администратору, партнёру или делопроизводителю",

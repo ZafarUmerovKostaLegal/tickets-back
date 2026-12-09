@@ -9,12 +9,15 @@ from application.auth_user_directory import fetch_auth_user_partner_hints_by_id
 from infrastructure.models import TimeTrackingUserModel
 from infrastructure.repository_access import UserProjectAccessRepository
 from infrastructure.repository_clients import ClientProjectRepository
+from backend_common.org_access import is_partner_position
 
 
 def job_title_indicates_partner(position: str | None) -> bool:
-
+    """Partner по должности; «IT specialist» приравнена к партнёру."""
     if not position or not str(position).strip():
         return False
+    if is_partner_position(position):
+        return True
     s = str(position).strip().casefold()
     if "партн" in s:
         return True

@@ -15,6 +15,7 @@ from infrastructure.repositories import (
     TimeTrackingUserRepository,
     UserProjectAccessRepository,
 )
+from backend_common.org_access import user_is_partner_equivalent, user_role_allowed
 
 
 _VIEW_ROLES_TIME_ENTRIES = frozenset(
@@ -36,7 +37,7 @@ async def viewer_can_bypass_work_week_submission_lock(
 
     if _can_manage_tt(viewer):
         return True
-    if org_role_indicates_partner(_org_role(viewer)):
+    if org_role_indicates_partner(_org_role(viewer)) or user_is_partner_equivalent(viewer):
         return True
     ur = TimeTrackingUserRepository(session)
     row = await ur.get_by_auth_user_id(_viewer_id(viewer))
@@ -73,19 +74,19 @@ def _org_role(viewer: dict) -> str:
 def _can_view_tt(viewer: dict) -> bool:
     if user_has_tt_full_ops_no_reports(viewer):
         return True
-    return _org_role(viewer) in _VIEW_ROLES_TIME_ENTRIES
+    return user_role_allowed(viewer, _VIEW_ROLES_TIME_ENTRIES)
 
 
 def _can_manage_tt(viewer: dict) -> bool:
     if user_has_tt_full_ops_no_reports(viewer):
         return True
-    return _org_role(viewer) in _MANAGE_ROLES_TIME_ENTRIES
+    return user_role_allowed(viewer, _MANAGE_ROLES_TIME_ENTRIES)
 
 
 def ensure_can_view_tt_reports(viewer: dict) -> None:
     if user_has_tt_full_ops_no_reports(viewer):
         raise HTTPException(status_code=403, detail="Отчётность недоступна для вашей должности")
-    if _org_role(viewer) not in _VIEW_ROLES_TIME_ENTRIES:
+    if not user_role_allowed(viewer, _VIEW_ROLES_TIME_ENTRIES):
         raise HTTPException(status_code=403, detail="Недостаточно прав для просмотра отчётности")
 
 
@@ -147,7 +148,6 @@ async def ensure_can_grant_time_entry_edit_unlock(
 ) -> None:
 
     vid = _viewer_id(viewer)
-    role = _org_role(viewer)
     if vid == target_auth_user_id and not _can_manage_tt(viewer):
         raise HTTPException(
             status_code=403,

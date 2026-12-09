@@ -31,6 +31,7 @@ from application.attendance_range_builder import (
     merge_camera_event_devices,
     merge_people_into_roster,
 )
+from backend_common.org_access import user_role_allowed
 
 
 class WorkdaySettingsUpdateBody(BaseModel):
@@ -93,7 +94,7 @@ ROLES_CAN_MANAGE_CAMERA_DATA = ROLES_CAN_MANAGE_HIKVISION_MAPPINGS | {"IT отд
 
 
 def _require_camera_data_manager(user: dict) -> None:
-    if (user.get("role") or "").strip() not in ROLES_CAN_MANAGE_CAMERA_DATA:
+    if not user_role_allowed(user, ROLES_CAN_MANAGE_CAMERA_DATA):
         raise HTTPException(
             status_code=403,
             detail="Only administrators, partners, IT and office managers can load camera data",
@@ -109,8 +110,7 @@ async def get_current_user(
     authorization: Optional[str] = Header(None, alias="Authorization"),
 ):
     user = await verify_bearer_and_get_user(request, authorization)
-    role = (user.get("role") or "").strip()
-    if role not in ROLES_CAN_VIEW:
+    if not user_role_allowed(user, ROLES_CAN_VIEW):
         raise HTTPException(
             status_code=403,
             detail="Only administrators, IT, office managers and employees can view attendance",
@@ -119,8 +119,7 @@ async def get_current_user(
 
 
 def _require_attendance_range_access(user: dict) -> None:
-    role = (user.get("role") or "").strip()
-    if role not in ROLES_CAN_VIEW_ATTENDANCE_RANGE:
+    if not user_role_allowed(user, ROLES_CAN_VIEW_ATTENDANCE_RANGE):
         raise HTTPException(
             status_code=403,
             detail="Only administrators, partners and office managers can view attendance markers in vacation",
@@ -490,8 +489,7 @@ async def upsert_hikvision_mapping(
     _: dict = Depends(get_current_user),
 ):
     user = _
-    role = (user.get("role") or "").strip()
-    if role not in ROLES_CAN_MANAGE_HIKVISION_MAPPINGS:
+    if not user_role_allowed(user, ROLES_CAN_MANAGE_HIKVISION_MAPPINGS):
         raise HTTPException(
             status_code=403,
             detail="Only administrators, partner or office manager can manage Hikvision mappings",
@@ -521,8 +519,7 @@ async def delete_hikvision_mapping(
     _: dict = Depends(get_current_user),
 ):
     user = _
-    role = (user.get("role") or "").strip()
-    if role not in ROLES_CAN_MANAGE_HIKVISION_MAPPINGS:
+    if not user_role_allowed(user, ROLES_CAN_MANAGE_HIKVISION_MAPPINGS):
         raise HTTPException(
             status_code=403,
             detail="Only administrators, partner or office manager can manage Hikvision mappings",
@@ -630,10 +627,9 @@ ROLES_CAN_EXPLAIN = ROLES_CAN_MANAGE_HIKVISION_MAPPINGS | {"Сотрудник"}
 
 async def _explanation_owner_id(user: dict, camera_employee_no: str, app_user_id: Optional[int]) -> Optional[int]:
     """Managers may file for anyone; everyone else only for the camera number bound to themselves."""
-    role = (user.get("role") or "").strip()
-    if role not in ROLES_CAN_EXPLAIN:
+    if not user_role_allowed(user, ROLES_CAN_EXPLAIN):
         raise HTTPException(status_code=403, detail="Role is not allowed to submit explanations")
-    if role in ROLES_CAN_MANAGE_HIKVISION_MAPPINGS:
+    if user_role_allowed(user, ROLES_CAN_MANAGE_HIKVISION_MAPPINGS):
         return app_user_id
     base = (get_settings().attendance_service_url or "").rstrip("/")
     if not base:
@@ -1183,8 +1179,7 @@ async def update_workday_settings(
 ):
 
     user = _
-    role = (user.get("role") or "").strip()
-    if role not in ROLES_CAN_UPDATE_WORKDAY_SETTINGS:
+    if not user_role_allowed(user, ROLES_CAN_UPDATE_WORKDAY_SETTINGS):
         raise HTTPException(
             status_code=403,
             detail="Нет прав на изменение настроек рабочего дня (нужна роль администратора, партнёра, IT отдела или офис-менеджера).",

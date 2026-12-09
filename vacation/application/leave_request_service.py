@@ -29,6 +29,7 @@ from infrastructure.models import (
     ScheduleEmployee,
 )
 from infrastructure.pdf_generation import render_leave_request_pdf
+from backend_common.org_access import is_partner_equivalent
 
 _log = logging.getLogger("vacation.leave_request")
 _ANNUAL_KIND = KIND_BY_KEY["annual_vacation"]
@@ -93,7 +94,7 @@ async def create_leave_request(
         raise ValueError("date_to не может быть раньше date_from")
     if (date_to - date_from).days > 366:
         raise ValueError("Слишком длинный период")
-    if (partner.role or "").strip() not in ("Партнер", "Партнёр"):
+    if not is_partner_equivalent(partner.role, getattr(partner, "position", None)):
         raise ValueError("Согласующий должен быть партнёром")
     days = _count_days_inclusive(date_from, date_to)
     if days < 1:

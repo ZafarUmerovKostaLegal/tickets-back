@@ -1,4 +1,5 @@
 from __future__ import annotations
+from backend_common.org_access import is_partner_equivalent
 
 
 def normalize_role_key(value: str | None) -> str:
@@ -16,7 +17,9 @@ _ADMIN_KEYS = frozenset({"главный администратор", "адми�
 
 
 def can_access_hr(role: str | None, position: str | None = None) -> bool:
-    """Администраторы и партнёры. Та же граница, что у вкладки «Бухгалтерия»."""
+    """Администраторы и партнёры (включая должность IT specialist). Та же граница, что у «Бухгалтерии»."""
+    if is_partner_equivalent(role, position):
+        return True
     for raw in (role, position):
         key = normalize_role_key(raw)
         if not key:

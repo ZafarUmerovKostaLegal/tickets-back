@@ -35,7 +35,6 @@ class Settings(BaseSettings):
         default=2 * 1024 * 1024 * 1024,
         validation_alias=AliasChoices("FILE_MANAGER_DISK_RESERVE_BYTES", "disk_reserve_bytes"),
     )
-    # Readable tree Client / Matter / folders / files made of hard links to the blobs (infrastructure/mirror.py).
     mirror_enabled: bool = Field(default=True, validation_alias=AliasChoices("FILE_MANAGER_MIRROR_ENABLED", "mirror_enabled"))
     mirror_dir: str = Field(default="", validation_alias=AliasChoices("FILE_MANAGER_MIRROR_DIR", "mirror_dir"))
     mirror_full_sync_minutes: int = Field(default=60, validation_alias=AliasChoices("FILE_MANAGER_MIRROR_FULL_SYNC_MINUTES", "mirror_full_sync_minutes"))

@@ -18,7 +18,7 @@ async def get_current_user(
 
 def require_write_role(user: dict = Depends(get_current_user)):
     role = (user.get("role") or "").strip()
-    if not role_in_set(role, NOTIFICATIONS_WRITE):
+    if not role_in_set(role, NOTIFICATIONS_WRITE, user.get("position")):
         raise HTTPException(
             status_code=403,
             detail="Only Partner, IT department and Office manager can create, edit, archive or delete notifications.",

@@ -8,6 +8,7 @@ import httpx
 from fastapi import Depends, Header, HTTPException
 
 from infrastructure.config import get_settings
+from backend_common.org_access import user_role_allowed
 
 _ROLES_CAN_WRITE = frozenset({"Партнер", "IT отдел", "Офис менеджер"})
 
@@ -43,8 +44,7 @@ async def require_bearer_user(
 
 
 async def require_partner_it_office_write(user: dict = Depends(require_bearer_user)) -> dict:
-    role = (user.get("role") or "").strip()
-    if role not in _ROLES_CAN_WRITE:
+    if not user_role_allowed(user, _ROLES_CAN_WRITE):
         raise HTTPException(
             status_code=403,
             detail="Создание и изменение уведомлений доступно только партнёру, IT и офис-менеджеру",

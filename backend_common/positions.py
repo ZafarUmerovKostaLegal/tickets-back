@@ -12,6 +12,7 @@ JOB_POSITIONS: tuple[str, ...] = (
     "Counsel",
     "Junior Associate",
     "Partner",
+    "IT specialist",
     "Senior Associate",
     "Trainee",
 )

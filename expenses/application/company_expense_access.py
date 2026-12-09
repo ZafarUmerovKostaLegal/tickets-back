@@ -1,6 +1,7 @@
 """Private company expenses: only three people create, approve and get mail. Partners may see the list."""
 
 from __future__ import annotations
+from backend_common.org_access import user_is_main_admin, user_is_partner_or_main_admin
 
 COMPANY_EXPENSE_TYPE = "company_expense"
 
@@ -19,9 +20,7 @@ def _email(user: dict | None) -> str:
 
 
 def _is_partner(user: dict | None) -> bool:
-    raw = user or {}
-    blob = f"{raw.get('role') or ''} {raw.get('position') or ''}".strip().lower().replace("ё", "е")
-    return "партнер" in blob or "partner" in blob
+    return user_is_partner_or_main_admin(user)
 
 
 def is_company_expense(expense_type: str | None) -> bool:
@@ -29,7 +28,7 @@ def is_company_expense(expense_type: str | None) -> bool:
 
 
 def can_act_on_company_expense(user: dict | None) -> bool:
-    return _email(user) in _ACTORS
+    return _email(user) in _ACTORS or user_is_main_admin(user)
 
 
 def can_view_company_expense(user: dict | None) -> bool:

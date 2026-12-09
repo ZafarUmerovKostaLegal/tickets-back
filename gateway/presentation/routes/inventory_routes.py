@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Reque
 import httpx
 from infrastructure.auth_upstream import verify_bearer_and_get_user
 from infrastructure.config import get_settings
+from backend_common.org_access import user_role_allowed
 
 router = APIRouter(prefix="/api/v1/inventory", tags=["inventory"])
 
@@ -17,7 +18,7 @@ async def get_current_user(
 
 
 def require_write_role(user: dict = Depends(get_current_user)):
-    if (user.get("role") or "").strip() not in ROLES_CAN_WRITE:
+    if not user_role_allowed(user, ROLES_CAN_WRITE):
         raise HTTPException(
             status_code=403,
             detail="Only IT, Administrator, Office manager and Partner can create, edit or assign inventory.",

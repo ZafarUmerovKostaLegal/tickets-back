@@ -30,6 +30,7 @@ from infrastructure.models import (
 )
 from infrastructure.zip_stream import ZipItem, stream_zip
 from presentation.deps import require_user
+from backend_common.org_access import user_is_partner_equivalent
 
 router = APIRouter(tags=["legal-hub"])
 # One request carries files up to this size; bigger ones go through /drive/uploads (chunked, up to 2 GB).
@@ -122,7 +123,7 @@ def _user_name(user: dict) -> str:
 
 def _is_manager(user: dict) -> bool:
     role = str(user.get("role") or "").strip().lower()
-    return "администратор" in role or "partner" in role or "партнёр" in role or "партнер" in role
+    return "администратор" in role or user_is_partner_equivalent(user)
 
 
 def _acl_folder_id(folder_id: str | None) -> str:

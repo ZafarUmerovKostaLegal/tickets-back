@@ -16,6 +16,7 @@ from infrastructure.upstream_http import (
     send_upstream_request,
     service_base_url,
 )
+from backend_common.org_access import user_role_allowed
 
 ROLES_CAN_VIEW = {"Главный администратор", "Администратор", "Партнер", "IT отдел", "Офис менеджер"}
 ROLES_CAN_MANAGE = {"Главный администратор", "Администратор", "Партнер"}
@@ -29,14 +30,10 @@ async def get_current_user(
     return await verify_bearer_and_get_user(request, authorization)
 
 
-def _role(user: dict) -> str:
-    return (user.get("role") or "").strip()
-
-
 def _ensure_billable_rates_view(user: dict) -> None:
     if user_has_tt_full_ops_no_reports(user):
         return
-    if _role(user) not in ROLES_CAN_VIEW:
+    if not user_role_allowed(user, ROLES_CAN_VIEW):
         raise HTTPException(
             status_code=403,
             detail="Оплачиваемые ставки доступны администраторам и менеджерам",
@@ -44,7 +41,7 @@ def _ensure_billable_rates_view(user: dict) -> None:
 
 
 def _ensure_cost_rates_view(user: dict) -> None:
-    if _role(user) not in ROLES_ADMIN_ONLY:
+    if not user_role_allowed(user, ROLES_ADMIN_ONLY):
         raise HTTPException(
             status_code=403,
             detail="Ставки себестоимости доступны администраторам и партнёрам",
@@ -54,7 +51,7 @@ def _ensure_cost_rates_view(user: dict) -> None:
 def _ensure_manage_billable_rates(user: dict) -> None:
     if user_has_tt_full_ops_no_reports(user):
         return
-    if _role(user) not in ROLES_CAN_MANAGE:
+    if not user_role_allowed(user, ROLES_CAN_MANAGE):
         raise HTTPException(
             status_code=403,
             detail="Недостаточно прав для изменения оплачиваемых ставок",
@@ -62,7 +59,7 @@ def _ensure_manage_billable_rates(user: dict) -> None:
 
 
 def _ensure_manage_cost_rates(user: dict) -> None:
-    if _role(user) not in ROLES_ADMIN_ONLY:
+    if not user_role_allowed(user, ROLES_ADMIN_ONLY):
         raise HTTPException(
             status_code=403,
             detail="Ставки себестоимости могут менять администратор или партнёр",

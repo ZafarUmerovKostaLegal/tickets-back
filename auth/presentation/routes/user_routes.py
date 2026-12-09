@@ -13,6 +13,7 @@ from application.use_cases import (
     SetInitialsUseCase,
 )
 from application.ports import UserRepositoryPort, TokenServicePort, RoleRepositoryPort
+from backend_common.org_access import is_partner_equivalent, user_is_main_admin, user_role_allowed
 from backend_common.rbac_ui_permissions import build_ui_permissions
 from domain.entities import User
 from infrastructure.database import get_session
@@ -147,15 +148,14 @@ def _user_to_detail(user: User) -> UserDetailResponse:
 
 def require_main_admin(current_user: User = Depends(get_current_user)) -> User:
 
-    if (current_user.role or "").strip() != Role.MAIN_ADMIN.value:
+    if not user_is_main_admin(current_user):
         raise HTTPException(status_code=403, detail="Only Main Administrator can perform this action")
     return current_user
 
 
 def require_assign_user_role(current_user: User = Depends(get_current_user)) -> User:
 
-    role = (current_user.role or "").strip()
-    if role not in (Role.MAIN_ADMIN.value, Role.ADMIN.value, Role.PARTNER.value):
+    if not user_role_allowed(current_user, (Role.MAIN_ADMIN.value, Role.ADMIN.value, Role.PARTNER.value)):
         raise HTTPException(
             status_code=403,
             detail="Only Main Administrator, Administrator or Partner can assign user roles",
@@ -165,8 +165,7 @@ def require_assign_user_role(current_user: User = Depends(get_current_user)) -> 
 
 def require_main_admin_or_admin(current_user: User = Depends(get_current_user)) -> User:
 
-    role = (current_user.role or "").strip()
-    if role not in (Role.MAIN_ADMIN.value, Role.ADMIN.value, Role.PARTNER.value):
+    if not user_role_allowed(current_user, (Role.MAIN_ADMIN.value, Role.ADMIN.value, Role.PARTNER.value)):
         raise HTTPException(
             status_code=403,
             detail="Only Main Administrator, Administrator or Partner can manage time tracking access",
@@ -176,18 +175,17 @@ def require_main_admin_or_admin(current_user: User = Depends(get_current_user)) 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
 
-    role = (current_user.role or "").strip()
-    if role not in (Role.MAIN_ADMIN.value, Role.ADMIN.value, Role.PARTNER.value):
+    if not user_role_allowed(current_user, (Role.MAIN_ADMIN.value, Role.ADMIN.value, Role.PARTNER.value)):
         raise HTTPException(status_code=403, detail="Only Main Administrator, Administrator or Partner can block or archive users")
     return current_user
 
 
 async def guard_main_admin_target(user_repo: UserRepositoryPort, user_id: int, current_user: User) -> None:
     """Only a Main Administrator may change the role, block or archive another Main Administrator."""
-    if (current_user.role or "").strip() == Role.MAIN_ADMIN.value:
+    if user_is_main_admin(current_user):
         return
     target = await user_repo.get_by_id(user_id)
-    if target is not None and (target.role or "").strip() == Role.MAIN_ADMIN.value:
+    if target is not None and user_is_main_admin(target):
         raise HTTPException(status_code=403, detail="Only Main Administrator can modify a Main Administrator")
 
 
@@ -204,8 +202,7 @@ ROLES_CAN_VIEW_USER_DIRECTORY = {
 
 def require_view_user_directory(current_user: User = Depends(get_current_user)) -> User:
 
-    role = (current_user.role or "").strip()
-    if role not in ROLES_CAN_VIEW_USER_DIRECTORY:
+    if not user_role_allowed(current_user, ROLES_CAN_VIEW_USER_DIRECTORY):
         raise HTTPException(
             status_code=403,
             detail="Only Main Administrator, Administrator, Partner, IT department or Office manager can list users",
@@ -317,21 +314,9 @@ async def get_users_public_batch(
     return UserPublicListResponse(items=items, missing_ids=missing)
 
 
-_PARTNER_ROLE_VALUES = (Role.PARTNER.value, "Партнёр")
-
-
-def _normalize_partner_key(value: str | None) -> str:
-    return (value or "").strip().casefold().replace("ё", "е")
-
-
 def _is_partner_user(user: User) -> bool:
-    role = _normalize_partner_key(user.role)
-    if role in {_normalize_partner_key(v) for v in _PARTNER_ROLE_VALUES}:
-        return True
-    if "партнер" in role or "partner" in role:
-        return True
-    position = _normalize_partner_key(getattr(user, "position", None))
-    return "партнер" in position or "partner" in position
+    """Партнёр по роли или должности (Partner / IT specialist)."""
+    return is_partner_equivalent(user.role, getattr(user, "position", None))
 
 
 _HIDDEN_EMAILS = frozenset({"admin@local"})
@@ -422,7 +407,7 @@ async def set_user_role(
 ):
 
     role_to_assign = (body.role or "").strip()
-    if role_to_assign == Role.MAIN_ADMIN.value and (current_user.role or "").strip() != Role.MAIN_ADMIN.value:
+    if role_to_assign == Role.MAIN_ADMIN.value and not user_is_main_admin(current_user):
         raise HTTPException(
             status_code=403,
             detail="Only Main Administrator can assign the Main Administrator role",

@@ -37,6 +37,7 @@ from presentation.routes.ticket_approval import (
     resolve_ticket_approval_partner,
     send_ticket_system_notification,
 )
+from backend_common.org_access import user_role_allowed
 
 router = APIRouter(prefix="/api/v1/tickets", tags=["tickets"])
 
@@ -57,7 +58,7 @@ async def get_current_user(
 ):
 
     user = await verify_bearer_and_get_user(request, authorization)
-    return {"id": user["id"], "role": (user.get("role") or "Сотрудник").strip()}
+    return {"id": user["id"], "role": (user.get("role") or "Сотрудник").strip(), "position": user.get("position")}
 
 
 async def _tickets_get(path: str, params: Optional[dict] = None):
@@ -143,7 +144,7 @@ async def list_tickets(
     if category is not None:
         params["category"] = category
 
-    if current_user["role"] not in ROLES_FULL_ACCESS:
+    if not user_role_allowed(current_user, ROLES_FULL_ACCESS):
         params["created_by_user_id"] = current_user["id"]
     return await _tickets_get("", params=params)
 
@@ -189,7 +190,7 @@ def _same_user_id(a, b) -> bool:
 
 def _can_access_ticket(ticket: dict, current_user: dict) -> bool:
 
-    if current_user["role"] in ROLES_FULL_ACCESS:
+    if user_role_allowed(current_user, ROLES_FULL_ACCESS):
         return True
     return _same_user_id(ticket.get("created_by_user_id"), current_user.get("id"))
 
@@ -268,7 +269,7 @@ async def update_ticket(
     current_user: dict = Depends(get_current_user),
 ):
     await _get_ticket_and_check_access(ticket_uuid, current_user)
-    if current_user.get("role") not in ROLES_FULL_ACCESS and (
+    if not user_role_allowed(current_user, ROLES_FULL_ACCESS) and (
         body.partner_user_id is not None
         or body.rejection_comment is not None
         or body.clear_partner_user_id
@@ -303,7 +304,7 @@ async def submit_ticket_for_approval(
     authorization: Optional[str] = Header(None, alias="Authorization"),
 ):
     ticket = await _get_ticket_and_check_access(ticket_uuid, current_user)
-    if current_user["role"] not in ROLES_FULL_ACCESS and not _same_user_id(
+    if not user_role_allowed(current_user, ROLES_FULL_ACCESS) and not _same_user_id(
         ticket.get("created_by_user_id"), current_user.get("id")
     ):
         raise HTTPException(status_code=403, detail="Нет прав отправить заявку на согласование")
@@ -508,7 +509,7 @@ async def update_comment(
     )
     if target is None:
         raise HTTPException(status_code=404, detail="Comment or ticket not found")
-    if current_user["role"] not in ROLES_FULL_ACCESS and not _same_user_id(
+    if not user_role_allowed(current_user, ROLES_FULL_ACCESS) and not _same_user_id(
         target.get("user_id"), current_user.get("id")
     ):
         raise HTTPException(status_code=403, detail="You can only edit your own comments")
@@ -543,7 +544,7 @@ async def _get_ws_user(websocket: WebSocket) -> Optional[dict]:
         return None
     try:
         user = await verify_access_token_plain(token)
-        return {"id": user["id"], "role": (user.get("role") or "Сотрудник").strip()}
+        return {"id": user["id"], "role": (user.get("role") or "Сотрудник").strip(), "position": user.get("position")}
     except HTTPException:
         return None
 
@@ -622,16 +623,14 @@ async def ws_tickets_proxy(websocket: WebSocket):
                                         "error": "Для статуса «На согласовании» выберите партнёра через submit-approval",
                                     })
                                     continue
-                                if (ws_user.get("role") or "").strip() not in ROLES_FULL_ACCESS:
+                                if not user_role_allowed(ws_user, ROLES_FULL_ACCESS):
                                     for key in ("partner_user_id", "rejection_comment", "clear_partner_user_id", "clear_rejection_comment"):
                                         payload.pop(key, None)
-                            elif action == "list_tickets" and (ws_user.get("role") or "").strip() not in ROLES_FULL_ACCESS:
+                            elif action == "list_tickets" and not user_role_allowed(ws_user, ROLES_FULL_ACCESS):
                                 payload["created_by_user_id"] = ws_user["id"]
                             if action in _WS_COMMENT_OWNER_ACTIONS:
                                 payload["acting_user_id"] = ws_user["id"]
-                                payload["acting_can_moderate"] = (
-                                    (ws_user.get("role") or "").strip() in ROLES_FULL_ACCESS
-                                )
+                                payload["acting_can_moderate"] = user_role_allowed(ws_user, ROLES_FULL_ACCESS)
                         data = {**data, "payload": payload}
                         msg = json.dumps(data)
                     except (json.JSONDecodeError, TypeError, AttributeError, ValueError):

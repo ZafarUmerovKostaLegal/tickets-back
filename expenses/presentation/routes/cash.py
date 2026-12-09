@@ -26,6 +26,7 @@ from infrastructure.models import CashAttachmentModel, CashBalanceModel, CashMov
 from backend_common.media_path import safe_media_path
 from presentation.deps import get_current_user
 from backend_common.file_retention import retire_file
+from backend_common.org_access import user_is_partner_or_main_admin
 
 router = APIRouter(prefix="/expenses/cash", tags=["expenses-cash"])
 
@@ -73,14 +74,8 @@ class CashDeleteOut(BaseModel):
     balance: str
 
 
-def _norm(value: str | None) -> str:
-    return (value or "").strip().lower().replace("ё", "е")
-
-
 def is_cash_partner(user: dict) -> bool:
-    role = _norm(user.get("role"))
-    position = _norm(user.get("position"))
-    return any(token in role or token in position for token in ("партнер", "partner"))
+    return user_is_partner_or_main_admin(user)
 
 
 def require_cash_partner(user: dict = Depends(get_current_user)) -> dict:

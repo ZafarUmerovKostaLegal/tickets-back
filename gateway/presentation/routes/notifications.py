@@ -29,7 +29,7 @@ def _ws_can_read(response: dict, user: dict) -> bool:
             return True
     except (TypeError, ValueError):
         pass
-    return role_in_set(user.get("role"), NOTIFICATIONS_WRITE)
+    return role_in_set(user.get("role"), NOTIFICATIONS_WRITE, user.get("position"))
 
 
 class NotificationSocketHub:
@@ -171,7 +171,7 @@ async def ws_notifications(websocket: WebSocket):
             socket_hub.register(registered_user_id, websocket)
 
         action = msg.get("action")
-        if action in WRITE_ACTIONS and not role_in_set(user["role"], NOTIFICATIONS_WRITE):
+        if action in WRITE_ACTIONS and not role_in_set(user["role"], NOTIFICATIONS_WRITE, user.get("position")):
             await websocket.send_json({
                 "request_id": msg.get("request_id"),
                 "error": "Only Partner, IT department and Office manager can create, edit, archive or delete notifications.",

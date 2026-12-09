@@ -48,6 +48,7 @@ from infrastructure.models import (
     LeaveRequest,
     ScheduleEmployee,
 )
+from backend_common.org_access import is_main_admin, is_partner_equivalent
 
 router = APIRouter(tags=["leave-requests"])
 
@@ -70,12 +71,12 @@ def _is_without_account(user_id: int) -> bool:
 
 
 def _manages_schedule(user: AuthUser) -> bool:
-    return role_in_set((user.role or "").strip(), VACATION_MANAGE_SCHEDULE) or position_has_tt_full_ops_no_reports(user.position)
+    return role_in_set((user.role or "").strip(), VACATION_MANAGE_SCHEDULE, user.position) or position_has_tt_full_ops_no_reports(user.position)
 
 
 def _files_for_anyone(user: AuthUser) -> bool:
     """Administrators and partners file leave requests on behalf of any employee, of any length within the balance."""
-    return role_in_set((user.role or "").strip(), VACATION_FILE_FOR_ANY)
+    return role_in_set((user.role or "").strip(), VACATION_FILE_FOR_ANY, user.position)
 
 
 def _can_act_for(req: LeaveRequest, user: AuthUser) -> bool:
@@ -88,11 +89,19 @@ def _can_act_for(req: LeaveRequest, user: AuthUser) -> bool:
 
 
 def _is_partner(user: AuthUser) -> bool:
-    return (user.role or "").strip() in ("Партнер", "Партнёр")
+    """Партнёр по роли или должности (Partner / IT specialist)."""
+    return is_partner_equivalent(user.role, user.position)
+
+
+def _is_main_admin(user: AuthUser) -> bool:
+    """Главный администратор: видит и ведёт все заявки, может принять решение на любой ступени."""
+    return is_main_admin(user.role)
 
 
 def _is_managing_partner(user: AuthUser) -> bool:
     """Управляющий партнёр — вторая, обязательная ступень согласования."""
+    if _is_main_admin(user):
+        return True
     configured = (get_settings().managing_partner_email or "").strip().casefold()
     email = (user.email or "").strip().casefold()
     return bool(configured) and email == configured
@@ -419,7 +428,7 @@ async def list_leave_requests(
         else:
             q = q.where(LeaveRequest.partner_user_id == employee.id)
     else:
-        if not _is_partner(employee):
+        if not (_is_partner(employee) or _is_main_admin(employee)):
             q = q.where(
                 or_(
                     LeaveRequest.employee_user_id == employee.id,
@@ -632,7 +641,7 @@ async def _decide(
     """
     req = await _load_request(session, request_id)
     if req.status == LEAVE_STATUS_PENDING:
-        if req.partner_user_id != employee.id:
+        if req.partner_user_id != employee.id and not _is_main_admin(employee):
             raise HTTPException(status_code=403, detail="Решение может принять только курирующий партнёр")
         req = await apply_partner_decision(
             session,

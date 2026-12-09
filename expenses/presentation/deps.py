@@ -4,6 +4,7 @@ import httpx
 from fastapi import Header, HTTPException
 
 from infrastructure.config import get_settings
+from backend_common.org_access import user_is_main_admin, user_role_allowed
 
 ROLES_VIEW = {
     "Главный администратор",
@@ -25,14 +26,9 @@ def _normalize_role_key(role: str) -> str:
     return r
 
 
-def _role_in_set(role: str, allowed: set[str]) -> bool:
-    rk = _normalize_role_key(role)
-    if not rk:
-        return False
-    for a in allowed:
-        if _normalize_role_key(a) == rk:
-            return True
-    return False
+def _user_in_roles(user: dict, allowed: set[str]) -> bool:
+    """Главный администратор — везде; должность «IT specialist» — там, где партнёр."""
+    return user_role_allowed(user, allowed)
 
 
 async def get_current_user(authorization: Optional[str] = Header(None, alias="Authorization")):
@@ -56,7 +52,7 @@ async def get_current_user(authorization: Optional[str] = Header(None, alias="Au
 
 
 def check_view_role(user: dict) -> None:
-    if not _role_in_set(user.get("role") or "", ROLES_VIEW):
+    if not _user_in_roles(user, ROLES_VIEW):
         raise HTTPException(
             status_code=403,
             detail="Недостаточно прав для раздела расходов",
@@ -64,7 +60,7 @@ def check_view_role(user: dict) -> None:
 
 
 def check_moderate_role(user: dict) -> None:
-    if not _role_in_set(user.get("role") or "", ROLES_MODERATE):
+    if not _user_in_roles(user, ROLES_MODERATE):
         raise HTTPException(
             status_code=403,
             detail="Действие доступно только ролям модерации (администратор, партнёр)",
@@ -72,12 +68,12 @@ def check_moderate_role(user: dict) -> None:
 
 
 def is_admin_editor(user: dict) -> bool:
-    return _role_in_set(user.get("role") or "", ROLES_ADMIN_EDIT)
+    return _user_in_roles(user, ROLES_ADMIN_EDIT)
 
 
 def check_main_admin(user: dict) -> None:
 
-    if (user.get("role") or "").strip() != MAIN_ADMIN_ROLE:
+    if not user_is_main_admin(user):
         raise HTTPException(
             status_code=403,
             detail="Действие доступно только главному администратору",
@@ -85,7 +81,7 @@ def check_main_admin(user: dict) -> None:
 
 
 def is_moderator(user: dict) -> bool:
-    return _role_in_set(user.get("role") or "", ROLES_MODERATE)
+    return _user_in_roles(user, ROLES_MODERATE)
 
 
 def is_time_tracking_manager(user: dict) -> bool:

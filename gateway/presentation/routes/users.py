@@ -27,6 +27,7 @@ from presentation.time_tracking_capacity import fetch_weekly_capacity_hours, mer
 
 from presentation.time_tracking_user_provision import upsert_time_tracking_user_from_auth_record
 from backend_common.file_retention import retire_file
+from backend_common.org_access import user_is_main_admin, user_role_allowed
 
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
 
@@ -96,8 +97,7 @@ async def require_admin(
 ):
 
     user = await _get_current_user_optional(request, authorization)
-    role = (user.get("role") or "").strip()
-    if role not in ROLES_CAN_MANAGE_USERS:
+    if not user_role_allowed(user, ROLES_CAN_MANAGE_USERS):
         raise HTTPException(
             status_code=403,
             detail="Only Main Administrator, Administrator or Partner can manage users",
@@ -111,8 +111,7 @@ async def require_main_admin(
 ):
 
     user = await _get_current_user_optional(request, authorization)
-    role = (user.get("role") or "").strip()
-    if role != MAIN_ADMIN_ROLE:
+    if not user_is_main_admin(user):
         raise HTTPException(
             status_code=403,
             detail="Only Main Administrator can assign user roles",
@@ -126,8 +125,7 @@ async def require_main_admin_or_administrator(
 ):
 
     user = await _get_current_user_optional(request, authorization)
-    role = (user.get("role") or "").strip()
-    if role not in (MAIN_ADMIN_ROLE, ADMIN_ROLE, PARTNER_ROLE):
+    if not user_role_allowed(user, (MAIN_ADMIN_ROLE, ADMIN_ROLE, PARTNER_ROLE)):
         raise HTTPException(
             status_code=403,
             detail="Only Main Administrator, Administrator or Partner can assign user roles",
@@ -141,8 +139,7 @@ async def require_admin_or_it(
 ):
 
     user = await _get_current_user_optional(request, authorization)
-    role = (user.get("role") or "").strip()
-    if role not in ROLES_CAN_VIEW_USERS:
+    if not user_role_allowed(user, ROLES_CAN_VIEW_USERS):
         raise HTTPException(
             status_code=403,
             detail="Only Main Administrator, Administrator, Partner, IT department or Office manager can view user details",

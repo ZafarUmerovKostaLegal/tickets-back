@@ -2,6 +2,7 @@
 
 import re
 from decimal import Decimal, ROUND_HALF_UP
+from backend_common.org_access import is_partner_equivalent
 
 
 ALLOWED_STATUSES = frozenset(
@@ -97,8 +98,9 @@ def is_auto_paid_author(display_name: str | None) -> bool:
     return any(need <= tokens for need in _AUTO_PAID_AUTHOR_TOKENS)
 
 
-def is_partner_org_role(role: str | None) -> bool:
-    return (role or "").strip() in ("Партнер", "Партнёр")
+def is_partner_org_role(role: str | None, position: str | None = None) -> bool:
+    """Партнёр по роли или должности (Partner / IT specialist)."""
+    return is_partner_equivalent(role, position)
 
 
 def validate_expense_subtype_rules(expense_type: str, expense_subtype: str | None) -> None:

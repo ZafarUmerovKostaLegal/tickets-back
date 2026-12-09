@@ -7,11 +7,12 @@ from fastapi import HTTPException
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.access_control import _MANAGE_ROLES_TIME_ENTRIES, _org_role
+from application.access_control import _MANAGE_ROLES_TIME_ENTRIES
 from application.project_partner_users import list_partner_auth_user_ids_for_project
 from infrastructure.models_reports import ReportPartnerConfirmationRequestModel
 from infrastructure.repository_access import UserProjectAccessRepository
 from infrastructure.repository_partner_report_confirmations import _STATUS_CONFIRMED
+from backend_common.org_access import user_role_allowed
 
 
 _REPORTS_UNSCOPED_ROLES = frozenset(
@@ -32,10 +33,9 @@ def _viewer_id(viewer: dict) -> int:
 
 
 def viewer_sees_all_report_projects(viewer: dict) -> bool:
-    role = _org_role(viewer)
-    if role in _MANAGE_ROLES_TIME_ENTRIES:
+    if user_role_allowed(viewer, _MANAGE_ROLES_TIME_ENTRIES):
         return True
-    return role in _REPORTS_UNSCOPED_ROLES
+    return user_role_allowed(viewer, _REPORTS_UNSCOPED_ROLES)
 
 
 async def list_partner_project_ids_for_viewer(
