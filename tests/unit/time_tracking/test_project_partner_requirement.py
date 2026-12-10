@@ -30,3 +30,12 @@ def test_user_satisfies_partner_rule():
     assert user_satisfies_partner_rule("Партнер", None, None)
     assert user_satisfies_partner_rule(None, None, "Партнер")
     assert not user_satisfies_partner_rule("Associate", None, "Employee")
+
+
+def test_main_admin_signs_like_a_partner():
+    from application.project_partner_requirement import org_role_indicates_partner, user_satisfies_partner_rule
+
+    assert org_role_indicates_partner("Главный администратор")
+    assert user_satisfies_partner_rule(None, None, "Главный администратор")
+    assert not org_role_indicates_partner("Администратор")
+    assert not user_satisfies_partner_rule("Associate", None, "Сотрудник")

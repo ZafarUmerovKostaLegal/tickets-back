@@ -9,7 +9,7 @@ from application.auth_user_directory import fetch_auth_user_partner_hints_by_id
 from infrastructure.models import TimeTrackingUserModel
 from infrastructure.repository_access import UserProjectAccessRepository
 from infrastructure.repository_clients import ClientProjectRepository
-from backend_common.org_access import is_partner_position
+from backend_common.org_access import is_main_admin, is_partner_position
 
 
 def job_title_indicates_partner(position: str | None) -> bool:
@@ -27,9 +27,11 @@ def job_title_indicates_partner(position: str | None) -> bool:
 
 
 def org_role_indicates_partner(role: str | None) -> bool:
-
+    """Партнёр по роли; «Главный администратор» подписывает отчёты наравне с партнёрами."""
     if not role or not str(role).strip():
         return False
+    if is_main_admin(role):
+        return True
     s = str(role).strip().casefold()
     if "партн" in s:
         return True
