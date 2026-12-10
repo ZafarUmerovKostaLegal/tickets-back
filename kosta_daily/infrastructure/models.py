@@ -15,6 +15,9 @@ KOSTA_DAILY_SLUG = "kosta-daily"
 MEMBER_ROLE_MEMBER = "member"
 MEMBER_ROLE_ADMIN = "admin"
 
+# BIGSERIAL in Postgres; INTEGER in SQLite so unit tests get autoincrement.
+_AUTO_ID = BigInteger().with_variant(Integer, "sqlite")
+
 MESSAGE_KIND_TEXT = "text"
 MESSAGE_KIND_POLL = "poll"
 MESSAGE_KIND_QUIZ = "quiz"
@@ -203,6 +206,19 @@ class ChatPushSubscriptionModel(Base):
     endpoint: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     p256dh: Mapped[str] = mapped_column(String(255), nullable=False)
     auth: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ChatDeviceTokenModel(Base):
+    """FCM registration token of a mobile app install (APNs goes through FCM)."""
+
+    __tablename__ = "chat_device_tokens"
+
+    id: Mapped[int] = mapped_column(_AUTO_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    token: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    platform: Mapped[str] = mapped_column(String(16), nullable=False, default="android")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

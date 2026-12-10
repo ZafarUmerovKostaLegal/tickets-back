@@ -251,3 +251,69 @@ def test_daily_activity_shows_what_teammates_did(hub):
     assert {p["userId"] for p in hub.as_user(JUNIOR).ok("GET", f"/daily?date={today}")["people"]} == {11, 12}
     assert hub.as_user(OUTSIDER).ok("GET", f"/daily?date={today}")["people"] == [{"userId": 20, "name": "", "events": []}]
     assert hub.as_user(PARTNER).ok("GET", "/daily?date=2020-01-01")["people"][0]["events"] == []
+
+
+@pytest.fixture()
+def live_events(monkeypatch):
+    import application.live as live
+
+    events: list[tuple[set[int], dict]] = []
+    monkeypatch.setattr(live, "publish", lambda user_ids, event: events.append((set(user_ids), event)))
+    return events
+
+
+def test_task_changes_are_pushed_live_to_the_team_only(hub, live_events):
+    task = hub.as_user(PARTNER).task("SPA review", assigneeUserId=12, projectLabel="Falcon", status="todo")
+    audience, event = live_events[-1]
+    assert audience == {10, 11, 12}
+    assert (event["change"], event["taskId"], event["actorId"]) == ("created", task["id"], 10)
+    assert event["item"]["title"] == "SPA review" and event["item"]["commentCount"] == 0
+
+    hub.as_user(LAWYER).ok("POST", f"/tasks/{task['id']}/comments", json={"text": "Looks good"})
+    audience, event = live_events[-1]
+    assert audience == {10, 11, 12} and 20 not in audience
+    assert (event["change"], event["actorId"], event["item"]["commentCount"]) == ("comment", 11, 1)
+
+    hub.as_user(JUNIOR).ok("POST", f"/tasks/{task['id']}/action", json={"action": "take"})
+    assert live_events[-1][1]["item"]["status"] == "progress"
+
+    hub.as_user(PARTNER).ok("POST", f"/tasks/{task['id']}/checks", json={"label": "Clause 4"})
+    assert (live_events[-1][1]["change"], live_events[-1][1]["item"]["checkTotal"]) == ("activity", 1)
+
+
+def test_people_who_lose_a_task_are_told_to_drop_it(hub, live_events):
+    import asyncio as _asyncio
+
+    import application.live as live
+    from infrastructure.database import async_session_factory
+    from infrastructure.models import LegalHubTaskModel
+
+    task = hub.as_user(PARTNER).task("Lease memo", assigneeUserId=11)
+    hub.as_user(OUTSIDER).ok("GET", "/tasks?view=team")
+
+    async def move():
+        async with async_session_factory() as session:
+            row = await session.get(LegalHubTaskModel, task["id"])
+            was = live.involved(row)
+            row.assignee_user_id, row.created_by_user_id = 20, 20
+            await live.task_changed(session, row, actor_id=10, change="updated", item={"id": row.id}, extra_people=was)
+
+    loop = _asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(move())
+    finally:
+        loop.close()
+    (now, updated), (gone, removed) = live_events[-2:]
+    assert 20 in now and updated["change"] == "updated"
+    assert gone == {10, 11, 12} - now and removed == {**removed, "change": "removed", "item": None}
+
+
+def test_live_url_follows_the_notification_push_url(monkeypatch):
+    ensure_service_in_path("legal_hub")
+    import application.live as live
+
+    class S:
+        notification_push_url = "http://gateway:1234/api/v1/notifications/system"
+
+    monkeypatch.setattr(live, "get_settings", lambda: S())
+    assert live.live_url() == "http://gateway:1234/api/v1/notifications/live"

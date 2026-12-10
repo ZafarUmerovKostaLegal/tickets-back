@@ -52,6 +52,17 @@ class Settings(BaseSettings):
         default="mailto:notifications@kostalegal.com",
         validation_alias=AliasChoices("CHAT_VAPID_SUBJECT"),
     )
+    # Firebase service account for FCM (Android + iOS via APNs). Either the
+    # path to the JSON key (preferred: mount it as a secret) or the JSON itself
+    # (raw or base64). Empty: mobile pushes are off, browser pushes unaffected.
+    fcm_service_account_file: str = Field(
+        default="",
+        validation_alias=AliasChoices("FCM_SERVICE_ACCOUNT_FILE"),
+    )
+    fcm_service_account_json: str = Field(
+        default="",
+        validation_alias=AliasChoices("FCM_SERVICE_ACCOUNT_JSON"),
+    )
     max_message_length: int = 4000
     media_path: str = Field(
         default="/app/media",

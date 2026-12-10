@@ -52,7 +52,7 @@ class NotificationSocketHub:
         sockets = list(self._by_user.get(int(user_id), set()))
         for ws in sockets:
             try:
-                await ws.send_json(payload)
+                await asyncio.wait_for(ws.send_json(payload), timeout=3.0)
             except Exception:
                 self.unregister(ws)
 
@@ -129,6 +129,31 @@ async def create_system_notification(
         {"type": "notification", "notification": notification},
     )
     return notification
+
+
+@router.post("/live", status_code=202)
+async def push_live_event(
+    request: Request,
+    x_internal_key: str | None = Header(None, alias="X-Internal-Key"),
+):
+    """Internal: deliver a short-lived UI event (not stored) to the open sockets of the given users."""
+    settings = get_settings()
+    if not has_valid_internal_ws_key(settings.ws_internal_secret, x_internal_key):
+        raise HTTPException(status_code=403, detail="Invalid internal key")
+    body = await request.json()
+    event = body.get("event") if isinstance(body, dict) else None
+    raw_ids = body.get("user_ids") if isinstance(body, dict) else None
+    if not isinstance(event, dict) or not isinstance(raw_ids, list):
+        raise HTTPException(status_code=400, detail="user_ids and event are required")
+    user_ids: set[int] = set()
+    for value in raw_ids[:5000]:
+        try:
+            user_ids.add(int(value))
+        except (TypeError, ValueError):
+            continue
+    payload = {"type": "live", "event": event}
+    await asyncio.gather(*(socket_hub.send_to_user(uid, payload) for uid in user_ids))
+    return {"delivered": len(user_ids)}
 
 
 @router.websocket("/ws")

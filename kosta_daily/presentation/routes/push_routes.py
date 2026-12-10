@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -26,6 +26,15 @@ class PushSubscriptionIn(BaseModel):
 
 class PushUnsubscribeIn(BaseModel):
     endpoint: str = Field(min_length=12, max_length=2000)
+
+
+class DeviceTokenIn(BaseModel):
+    token: str = Field(min_length=16, max_length=4096)
+    platform: Literal["android", "ios"]
+
+
+class DeviceTokenDeleteIn(BaseModel):
+    token: str = Field(min_length=16, max_length=4096)
 
 
 @router.get("/vapid-public-key")
@@ -61,4 +70,27 @@ async def delete_push_subscription(
 ):
     repo = ChatRepository(session)
     await repo.delete_push_subscription(user_id, body.endpoint.strip())
+    await session.commit()
+
+
+@router.put("/device", status_code=204)
+async def save_device_token(
+    body: DeviceTokenIn,
+    user_id: Annotated[int, Depends(get_current_user_id)],
+    session: AsyncSession = Depends(get_session),
+):
+    """Mobile app's FCM token; the latest signed-in user on the device owns it."""
+    repo = ChatRepository(session)
+    await repo.upsert_device_token(user_id, body.token.strip(), body.platform)
+    await session.commit()
+
+
+@router.delete("/device", status_code=204)
+async def delete_device_token(
+    body: DeviceTokenDeleteIn,
+    user_id: Annotated[int, Depends(get_current_user_id)],
+    session: AsyncSession = Depends(get_session),
+):
+    repo = ChatRepository(session)
+    await repo.delete_device_token(user_id, body.token.strip())
     await session.commit()

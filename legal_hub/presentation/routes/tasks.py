@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from application import live
 from application.task_mail import public_actor
 from application.views import TASK_PRIORITIES, TASK_STATUSES, TASK_VIEWS, task_in_view
 from infrastructure.database import get_session
@@ -209,11 +210,21 @@ async def _ensure_teammate(session: AsyncSession, user: dict, target: int | None
     return scope
 
 
-async def _all_tasks(session: AsyncSession) -> list[LegalHubTaskModel]:
+async def _announce(session: AsyncSession, row: LegalHubTaskModel, user: dict, change: str, *, was: set[int] | None = None) -> None:
+    """Push the fresh card to everyone who can see it (and to those who just lost it)."""
+    counts = await _card_counts(session, [row.id])
+    item = {**_payload(row), **counts.get(row.id, {})}
+    await live.task_changed(session, row, actor_id=_user_id(user), change=change, item=item, extra_people=was)
+
+
+async def _view_tasks(session: AsyncSession, user_id: int, view: str) -> list[LegalHubTaskModel]:
+    """Only the rows of one personal view, filtered by the database (indexed columns)."""
+    column = LegalHubTaskModel.assignee_user_id if view == "mine" else LegalHubTaskModel.reviewer_user_id
     rows = await session.scalars(
-        select(LegalHubTaskModel).order_by(LegalHubTaskModel.updated_at.desc(), LegalHubTaskModel.id.desc())
+        select(LegalHubTaskModel).where(column == user_id)
+        .order_by(LegalHubTaskModel.updated_at.desc(), LegalHubTaskModel.id.desc())
     )
-    return list(rows)
+    return _visible(list(rows), user_id, view)
 
 
 def _visible(rows: list[LegalHubTaskModel], user_id: int, view: str) -> list[LegalHubTaskModel]:
@@ -234,14 +245,13 @@ async def task_summary(
     user: dict = Depends(require_user),
 ):
     uid = _user_id(user)
-    rows = await _all_tasks(session)
     try:
         team = len(await scoped_tasks(session, await scope_or_503(session, user)))
     except HTTPException:
         team = 0
     return {
-        "mine": len(_visible(rows, uid, "mine")),
-        "review": len(_visible(rows, uid, "review")),
+        "mine": len(await _view_tasks(session, uid, "mine")),
+        "review": len(await _view_tasks(session, uid, "review")),
         "team": team,
     }
 
@@ -257,7 +267,7 @@ async def list_tasks(
     if view == "team":
         rows = await scoped_tasks(session, await scope_or_503(session, user), include_archived=True)
     else:
-        rows = _visible(await _all_tasks(session), _user_id(user), view)
+        rows = await _view_tasks(session, _user_id(user), view)
     counts = await _card_counts(session, [row.id for row in rows])
     return {"items": [{**_payload(row), **counts.get(row.id, {})} for row in rows]}
 
@@ -342,6 +352,7 @@ async def create_task(
         due_on=row.due_on.isoformat() if row.due_on else None,
         kind="assigned",
     )
+    await _announce(session, row, user, "created")
     return _payload(row)
 
 
@@ -467,6 +478,7 @@ async def patch_task(
     if row is None:
         raise HTTPException(status_code=404, detail="Задача не найдена")
     await _ensure_task_access(session, user, row)
+    was = live.involved(row)
     data = body.model_dump(exclude_unset=True)
     _ensure_free_move(row, data)
     scope = None
@@ -597,6 +609,7 @@ async def patch_task(
                 due_on=summary or None,
                 kind="dates",
             )
+    await _announce(session, row, user, "updated", was=was)
     return _payload(row)
 
 
@@ -657,6 +670,7 @@ async def add_comment(
         )
     detail = await _detail(session, row)
     detail["createdId"] = comment.id
+    await _announce(session, row, user, "comment")
     return detail
 
 
@@ -715,6 +729,7 @@ async def add_files(
         raise HTTPException(status_code=400, detail="Выберите файл")
     row.updated_at = now
     await session.commit()
+    await _announce(session, row, user, "activity")
     return await _detail(session, row)
 
 
@@ -740,7 +755,7 @@ async def delete_file(
     session: AsyncSession = Depends(get_session),
     user: dict = Depends(require_user),
 ):
-    await _task_or_404(session, task_id, user)
+    row = await _task_or_404(session, task_id, user)
     item = await session.get(LegalHubTaskFileModel, file_id)
     if item is None or item.task_id != task_id:
         raise HTTPException(status_code=404, detail="Файл не найден")
@@ -755,6 +770,7 @@ async def delete_file(
     ))
     await session.delete(item)
     await session.commit()
+    await _announce(session, row, user, "activity")
     return {"ok": True}
 
 
@@ -789,6 +805,7 @@ async def add_check(
     ))
     row.updated_at = now
     await session.commit()
+    await _announce(session, row, user, "activity")
     return await _detail(session, row)
 
 
@@ -808,6 +825,7 @@ async def patch_check(
         item.label = body.label.strip()
     await session.commit()
     row = await _task_or_404(session, task_id, user)
+    await _announce(session, row, user, "activity")
     return await _detail(session, row)
 
 
@@ -831,6 +849,7 @@ async def add_check_note(
     ))
     await session.commit()
     row = await _task_or_404(session, task_id, user)
+    await _announce(session, row, user, "activity")
     return await _detail(session, row)
 
 
@@ -850,6 +869,7 @@ async def delete_check_note(
     await session.delete(note)
     await session.commit()
     row = await _task_or_404(session, task_id, user)
+    await _announce(session, row, user, "activity")
     return await _detail(session, row)
 
 
@@ -900,6 +920,7 @@ async def task_action(
 ):
     """Team workflow: take a task, send it for review, return it for changes, accept the work, hand it over."""
     row = await _task_or_404(session, task_id, user)
+    was = live.involved(row)
     uid = _user_id(user)
     scope = None
     lead = False
@@ -977,4 +998,5 @@ async def task_action(
         )
     payload = await _detail(session, row)
     payload["actions"] = allowed_actions(row, uid, lead)
+    await _announce(session, row, user, "updated", was=was)
     return payload

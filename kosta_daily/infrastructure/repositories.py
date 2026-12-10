@@ -30,6 +30,7 @@ from infrastructure.models import (
     ChatMessageAttachmentModel,
     ChatMessageModel,
     ChatPinnedMessageModel,
+    ChatDeviceTokenModel,
     ChatPushSubscriptionModel,
     ChatMessageReactionModel,
     ChatPollModel,
@@ -456,6 +457,52 @@ class ChatRepository:
         await self._session.execute(
             delete(ChatPushSubscriptionModel).where(ChatPushSubscriptionModel.endpoint == endpoint)
         )
+
+    async def upsert_device_token(self, user_id: int, token: str, platform: str) -> None:
+        """A token belongs to one install: whoever signed in last owns it."""
+        now = _utc_now()
+        existing = await self._session.execute(
+            select(ChatDeviceTokenModel).where(ChatDeviceTokenModel.token == token)
+        )
+        row = existing.scalar_one_or_none()
+        if row is not None:
+            row.user_id = user_id
+            row.platform = platform
+            row.updated_at = now
+            return
+        self._session.add(
+            ChatDeviceTokenModel(
+                user_id=user_id,
+                token=token,
+                platform=platform,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+
+    async def delete_device_token(self, user_id: int, token: str) -> None:
+        await self._session.execute(
+            delete(ChatDeviceTokenModel).where(
+                ChatDeviceTokenModel.user_id == user_id,
+                ChatDeviceTokenModel.token == token,
+            )
+        )
+
+    async def delete_device_tokens(self, tokens: list[str]) -> None:
+        if not tokens:
+            return
+        await self._session.execute(
+            delete(ChatDeviceTokenModel).where(ChatDeviceTokenModel.token.in_(tokens))
+        )
+
+    async def device_tokens_for_users(self, user_ids: list[int]) -> list[ChatDeviceTokenModel]:
+        ids = sorted({int(x) for x in user_ids if int(x) > 0})
+        if not ids:
+            return []
+        r = await self._session.execute(
+            select(ChatDeviceTokenModel).where(ChatDeviceTokenModel.user_id.in_(ids))
+        )
+        return list(r.scalars().all())
 
     async def set_muted_until(self, user_id: int, room_id: int, until: datetime | None) -> bool:
         member = await self.is_member(user_id, room_id)

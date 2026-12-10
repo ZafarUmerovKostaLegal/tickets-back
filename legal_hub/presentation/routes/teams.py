@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.teams import TeamScope, TeamsUnavailable, is_active, load_scope
@@ -61,7 +61,12 @@ def in_scope(row: LegalHubTaskModel, scope: TeamScope) -> bool:
 
 
 async def scoped_tasks(session: AsyncSession, scope: TeamScope, *, include_archived: bool = False) -> list[LegalHubTaskModel]:
-    query = select(LegalHubTaskModel)
+    people = sorted(scope.mates | {scope.user_id})
+    query = select(LegalHubTaskModel).where(or_(
+        LegalHubTaskModel.assignee_user_id.in_(people),
+        LegalHubTaskModel.reviewer_user_id.in_(people),
+        LegalHubTaskModel.created_by_user_id.in_(people),
+    ))
     if not include_archived:
         query = query.where(LegalHubTaskModel.archived.is_(False))
     rows = await session.scalars(query.order_by(LegalHubTaskModel.updated_at.desc()))

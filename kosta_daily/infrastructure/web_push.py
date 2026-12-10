@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend_common.jobs import defer, job, worker_running
 from infrastructure.database import _factory
 from infrastructure.config import get_settings
+from infrastructure.fcm_push import FcmCredentials, fcm_credentials, send_fcm
 from infrastructure.models import ROOM_TYPE_DM
 from infrastructure.repositories import ChatRepository
 
@@ -157,18 +158,32 @@ async def deliver_chat_browser_push(
     has_file: bool = False,
     content_type: str | None = None,
 ) -> None:
+    """New-message push to every member except the author and those who muted
+    the room: browsers via Web Push (VAPID), phones via FCM/APNs."""
     ready = _vapid_ready()
-    if ready is None:
+    fcm = fcm_credentials()
+    if ready is None and fcm is None:
         return
     try:
-        await _deliver(session, ready, room_id=room_id, author_user_id=author_user_id, body=body, message_kind=message_kind, has_file=has_file, content_type=content_type)
+        await _deliver(
+            session,
+            ready,
+            fcm,
+            room_id=room_id,
+            author_user_id=author_user_id,
+            body=body,
+            message_kind=message_kind,
+            has_file=has_file,
+            content_type=content_type,
+        )
     except Exception as exc:
-        _log.warning("chat browser push skipped: %r", exc)
+        _log.warning("chat push skipped: %r", exc)
 
 
 async def _deliver(
     session: AsyncSession,
-    ready: tuple[str, str, str],
+    ready: tuple[str, str, str] | None,
+    fcm: FcmCredentials | None,
     *,
     room_id: int,
     author_user_id: int,
@@ -177,15 +192,15 @@ async def _deliver(
     has_file: bool,
     content_type: str | None,
 ) -> None:
-    _public_key, private_key, subject = ready
     repo = ChatRepository(session)
     room = await repo.get_room(room_id)
     if room is None:
         return
     muted = await repo.muted_user_ids(room_id)
     recipients = [uid for uid in await repo.member_user_ids(room_id) if uid != author_user_id and uid not in muted]
-    subscriptions = await repo.push_subscriptions_for_users(recipients)
-    if not subscriptions:
+    subscriptions = await repo.push_subscriptions_for_users(recipients) if ready else []
+    devices = await repo.device_tokens_for_users(recipients) if fcm else []
+    if not subscriptions and not devices:
         return
     sender_name, picture = await _sender_profile(author_user_id)
     preview = chat_push_preview(
@@ -200,42 +215,66 @@ async def _deliver(
         sender_name=sender_name,
         preview=preview,
     )
-    payload = json.dumps(
-        {
-            "title": title,
-            "body": text,
-            "image": picture,
-            "roomId": int(room_id),
-            "url": f"/kosta-daily?room={int(room_id)}",
-        },
-        ensure_ascii=False,
-    )
-    try:
-        private_raw = vapid_private_key_raw(private_key)
-    except Exception as exc:
-        _log.warning("vapid private key is invalid: %r", exc)
-        return
 
-    async def _one(row) -> str | None:
-        status = await asyncio.to_thread(
-            _send_one,
+    stale_endpoints: list[str] = []
+    stale_tokens: list[str] = []
+
+    async def browsers() -> None:
+        if not subscriptions or ready is None:
+            return
+        _public_key, private_key, subject = ready
+        try:
+            private_raw = vapid_private_key_raw(private_key)
+        except Exception as exc:
+            _log.warning("vapid private key is invalid: %r", exc)
+            return
+        payload = json.dumps(
             {
-                "endpoint": row.endpoint,
-                "keys": {"p256dh": row.p256dh, "auth": row.auth},
+                "title": title,
+                "body": text,
+                "image": picture,
+                "roomId": int(room_id),
+                "url": f"/kosta-daily?room={int(room_id)}",
             },
-            payload,
-            private_raw,
-            subject,
+            ensure_ascii=False,
         )
-        if status in (404, 410):
-            return row.endpoint
-        return None
 
-    expired = await asyncio.gather(*(_one(row) for row in subscriptions))
-    stale = [endpoint for endpoint in expired if endpoint]
-    for endpoint in stale:
+        async def _one(row) -> str | None:
+            status = await asyncio.to_thread(
+                _send_one,
+                {
+                    "endpoint": row.endpoint,
+                    "keys": {"p256dh": row.p256dh, "auth": row.auth},
+                },
+                payload,
+                private_raw,
+                subject,
+            )
+            if status in (404, 410):
+                return row.endpoint
+            return None
+
+        expired = await asyncio.gather(*(_one(row) for row in subscriptions))
+        stale_endpoints.extend(endpoint for endpoint in expired if endpoint)
+
+    async def phones() -> None:
+        if not devices or fcm is None:
+            return
+        stale_tokens.extend(
+            await send_fcm(
+                fcm,
+                [row.token for row in devices],
+                room_id=room_id,
+                title=title,
+                body=text,
+            )
+        )
+
+    await asyncio.gather(browsers(), phones())
+    for endpoint in stale_endpoints:
         await repo.delete_push_subscription_by_endpoint(endpoint)
-    if stale:
+    await repo.delete_device_tokens(stale_tokens)
+    if stale_endpoints or stale_tokens:
         await session.commit()
 
 

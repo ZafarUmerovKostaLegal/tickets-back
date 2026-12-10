@@ -215,6 +215,29 @@ async def apply_chat_member_mute_column(conn: AsyncConnection) -> None:
     )
 
 
+async def apply_chat_device_tokens_table(conn: AsyncConnection) -> None:
+    await conn.execute(
+        text(
+            """
+            CREATE TABLE IF NOT EXISTS chat_device_tokens (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                token TEXT NOT NULL UNIQUE,
+                platform VARCHAR(16) NOT NULL DEFAULT 'android',
+                created_at TIMESTAMPTZ NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL
+            )
+            """
+        )
+    )
+    await conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_chat_device_tokens_user_id "
+            "ON chat_device_tokens(user_id)"
+        )
+    )
+
+
 REGISTERED_CHAT_SCHEMA_PATCHES: list[tuple[str, PatchFn]] = [
     ("chat_reply_and_kind_columns", apply_chat_reply_and_kind_columns),
     ("chat_reactions_table", apply_chat_reactions_table),
@@ -223,4 +246,5 @@ REGISTERED_CHAT_SCHEMA_PATCHES: list[tuple[str, PatchFn]] = [
     ("chat_pinned_messages_table", apply_chat_pinned_messages_table),
     ("chat_push_subscriptions_table", apply_chat_push_subscriptions_table),
     ("chat_member_mute_column", apply_chat_member_mute_column),
+    ("chat_device_tokens_table", apply_chat_device_tokens_table),
 ]

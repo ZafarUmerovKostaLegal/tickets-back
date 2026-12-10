@@ -123,6 +123,7 @@ def _ensure_drive_columns(sync_conn) -> None:
         sync_conn.exec_driver_sql("ALTER TABLE IF EXISTS legal_hub_drive_files ADD COLUMN IF NOT EXISTS blob_sha VARCHAR(64)")
         sync_conn.exec_driver_sql("ALTER TABLE IF EXISTS legal_hub_drive_files ALTER COLUMN size_bytes TYPE BIGINT")
     sync_conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_legal_hub_drive_files_blob_sha ON legal_hub_drive_files (blob_sha)")
+    sync_conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_legal_hub_tasks_created_by_user_id ON legal_hub_tasks (created_by_user_id)")
 
 
 @asynccontextmanager

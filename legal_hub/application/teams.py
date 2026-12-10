@@ -111,6 +111,7 @@ async def load_scope(session: AsyncSession, user: dict) -> TeamScope:
     rows = await _fetch_my_teams(user)
     now = datetime.now(timezone.utc)
     teams: dict[str, Team] = {}
+    dirty = False
     for row in rows:
         team_id = str(row.get("id") or "")
         if not team_id or row.get("is_archived"):
@@ -135,11 +136,19 @@ async def load_scope(session: AsyncSession, user: dict) -> TeamScope:
         if roster is None:
             roster = LegalHubTeamRosterModel(team_id=team_id, updated_at=now)
             session.add(roster)
+        elif (
+            roster.name == team.name
+            and roster.partner_user_id == team.partner_id
+            and list(roster.member_ids or []) == member_ids
+            and list(roster.members or []) == team.members
+        ):
+            continue
         roster.name = team.name
         roster.partner_user_id = team.partner_id
         roster.member_ids = member_ids
         roster.members = team.members
         roster.updated_at = now
+        dirty = True
 
     today = date.today()
     own_grants = [g for g in await session.scalars(
@@ -166,6 +175,7 @@ async def load_scope(session: AsyncSession, user: dict) -> TeamScope:
         ))
         for grant in grants:
             teams[grant.team_id].temps.append(grant)
-    await session.commit()
+    if dirty:
+        await session.commit()
     role = str(user.get("role") or "").strip().lower()
     return TeamScope(user_id=uid, teams=list(teams.values()), is_admin=role in ADMIN_ROLES)
