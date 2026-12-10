@@ -407,17 +407,31 @@ async def set_user_role(
 ):
 
     role_to_assign = (body.role or "").strip()
-    if role_to_assign == Role.MAIN_ADMIN.value and not user_is_main_admin(current_user):
+    actor_is_main = user_is_main_admin(current_user)
+    transfer_from: int | None = None
+    if role_to_assign == Role.MAIN_ADMIN.value:
+        if actor_is_main:
+            if user_id != current_user.id:
+                transfer_from = current_user.id
+        elif await role_repo.count_users_with_role(Role.MAIN_ADMIN.value) > 0:
+            raise HTTPException(
+                status_code=403,
+                detail="Главный администратор уже назначен. Передать эту роль может только он сам.",
+            )
+    elif actor_is_main and user_id == current_user.id:
         raise HTTPException(
-            status_code=403,
-            detail="Only Main Administrator can assign the Main Administrator role",
+            status_code=400,
+            detail="Главный администратор не может снять роль с себя. Передайте её другому пользователю.",
         )
     await guard_main_admin_target(user_repo, user_id, current_user)
     uc = SetRoleUseCase(user_repo, role_repo)
     user = await uc.execute(user_id, body.role)
-    await session.commit()
     if not user:
+        await session.rollback()
         raise HTTPException(status_code=404, detail="User not found or role does not exist")
+    if transfer_from is not None:
+        await uc.execute(transfer_from, Role.PARTNER.value)
+    await session.commit()
     return _user_to_detail(user)
 
 

@@ -561,6 +561,12 @@ async def set_user_role(
         except Exception:
             detail = "Forbidden"
         raise HTTPException(status_code=403, detail=detail)
+    if r.status_code == 400:
+        try:
+            detail = r.json().get("detail", "Bad request")
+        except Exception:
+            detail = "Bad request"
+        raise HTTPException(status_code=400, detail=detail)
     if r.status_code >= 400:
         raise HTTPException(status_code=503, detail="Auth service error")
     return _normalize_desktop_background_url(r.json())
