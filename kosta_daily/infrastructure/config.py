@@ -52,16 +52,16 @@ class Settings(BaseSettings):
         default="mailto:notifications@kostalegal.com",
         validation_alias=AliasChoices("CHAT_VAPID_SUBJECT"),
     )
-    # Firebase service account for FCM (Android + iOS via APNs). Either the
-    # path to the JSON key (preferred: mount it as a secret) or the JSON itself
-    # (raw or base64). Empty: mobile pushes are off, browser pushes unaffected.
-    fcm_service_account_file: str = Field(
-        default="",
-        validation_alias=AliasChoices("FCM_SERVICE_ACCOUNT_FILE"),
-    )
-    fcm_service_account_json: str = Field(
-        default="",
-        validation_alias=AliasChoices("FCM_SERVICE_ACCOUNT_JSON"),
+    # iOS push via APNs (no Firebase). The .p8 auth key from Apple Developer
+    # → Keys: path (preferred, mount as a secret) or contents (PEM or base64).
+    # Android needs nothing here: the app keeps its own socket open.
+    apns_key_file: str = Field(default="", validation_alias=AliasChoices("APNS_KEY_FILE"))
+    apns_key: str = Field(default="", validation_alias=AliasChoices("APNS_KEY"))
+    apns_key_id: str = Field(default="", validation_alias=AliasChoices("APNS_KEY_ID"))
+    apns_team_id: str = Field(default="", validation_alias=AliasChoices("APNS_TEAM_ID"))
+    apns_bundle_id: str = Field(
+        default="com.kostalegal.tickets",
+        validation_alias=AliasChoices("APNS_BUNDLE_ID"),
     )
     max_message_length: int = 4000
     media_path: str = Field(

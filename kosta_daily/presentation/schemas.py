@@ -184,6 +184,10 @@ class RoomsListOut(BaseModel):
 
 
 class MessagesListOut(BaseModel):
+    # Built with has_more=...; without this the alias swallowed it and every
+    # page claimed there was no older history.
+    model_config = ConfigDict(populate_by_name=True)
+
     items: list[MessageOut]
     has_more: bool = Field(False, alias="hasMore")
 

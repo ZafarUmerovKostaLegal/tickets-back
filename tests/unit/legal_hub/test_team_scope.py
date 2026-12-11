@@ -137,12 +137,11 @@ def test_temporary_member_joins_the_team_until_the_date(hub):
 
 
 def test_review_workflow_take_submit_return_approve_reassign(hub):
-    task = hub.as_user(PARTNER).task("Board minutes", assigneeUserId=12, status="todo")
+    task = hub.as_user(PARTNER).task("Board minutes", assigneeUserId=12, reviewerUserId=11, status="todo")
 
     junior = hub.as_user(JUNIOR)
     assert junior.ok("GET", f"/tasks/{task['id']}")["actions"] == ["take", "submit", "reassign"]
     assert junior.ok("POST", f"/tasks/{task['id']}/action", json={"action": "take"})["status"] == "progress"
-    assert junior.call("POST", f"/tasks/{task['id']}/action", json={"action": "submit"}).status_code == 400
     sent = junior.ok("POST", f"/tasks/{task['id']}/action", json={"action": "submit", "userId": 11})
     assert (sent["status"], sent["reviewerUserId"]) == ("associate", 11)
     assert junior.call("POST", f"/tasks/{task['id']}/action", json={"action": "approve"}).status_code == 409
@@ -295,7 +294,7 @@ def test_people_who_lose_a_task_are_told_to_drop_it(hub, live_events):
         async with async_session_factory() as session:
             row = await session.get(LegalHubTaskModel, task["id"])
             was = live.involved(row)
-            row.assignee_user_id, row.created_by_user_id = 20, 20
+            row.assignee_user_id, row.created_by_user_id, row.reviewer_user_id = 20, 20, None
             await live.task_changed(session, row, actor_id=10, change="updated", item={"id": row.id}, extra_people=was)
 
     loop = _asyncio.new_event_loop()
@@ -317,3 +316,72 @@ def test_live_url_follows_the_notification_push_url(monkeypatch):
 
     monkeypatch.setattr(live, "get_settings", lambda: S())
     assert live.live_url() == "http://gateway:1234/api/v1/notifications/live"
+
+
+def test_task_from_outlook_mail_is_found_by_message_and_conversation(hub):
+    mail = {"messageId": "<ABC@mail.example>", "conversationId": "conv-1", "subject": "SPA draft", "fromEmail": "client@x.uz"}
+    task = hub.as_user(PARTNER).task(
+        "Review SPA", assigneeUserId=11, important=True, checks=["Read", " ", "Comment"], mail=mail,
+    )
+    detail = hub.ok("GET", f"/tasks/{task['id']}")
+    assert detail["important"] is True
+    assert [c["label"] for c in detail["checks"]] == ["Read", "Comment"]
+    assert [m["messageId"] for m in detail["mails"]] == ["abc@mail.example"]
+
+    found = hub.as_user(LAWYER).ok("GET", "/mail-tasks", params={"messageId": "abc@mail.example"})["items"]
+    assert [(t["id"], t["sameMessage"]) for t in found] == [(task["id"], True)]
+    reply = hub.ok("GET", "/mail-tasks", params={"messageId": "reply@mail.example", "conversationId": "conv-1"})["items"]
+    assert [(t["id"], t["sameMessage"]) for t in reply] == [(task["id"], False)]
+
+    other = hub.as_user(PARTNER).task("Other", assigneeUserId=12)
+    hub.as_user(JUNIOR).ok("POST", f"/tasks/{other['id']}/mails", json={**mail, "messageId": "reply@mail.example"})
+    hub.ok("POST", f"/tasks/{other['id']}/mails", json={**mail, "messageId": "reply@mail.example"})
+    assert len(hub.ok("GET", f"/tasks/{other['id']}")["mails"]) == 1
+    ids = {t["id"] for t in hub.ok("GET", "/mail-tasks", params={"conversationId": "conv-1"})["items"]}
+    assert ids == {task["id"], other["id"]}
+
+    hub.as_user(OUTSIDER)
+    assert hub.ok("GET", "/mail-tasks", params={"messageId": "abc@mail.example"})["items"] == []
+    assert hub.call("POST", f"/tasks/{task['id']}/mails", json=mail).status_code == 404
+    assert hub.ok("GET", "/mail-tasks")["items"] == []
+
+
+def test_comment_with_file_returns_card_and_file_downloads(hub):
+    task = hub.as_user(PARTNER).task("Memo", assigneeUserId=11)
+    comment = hub.ok("POST", f"/tasks/{task['id']}/comments", json={"text": "see attached"})
+    detail = hub.ok("POST", f"/tasks/{task['id']}/files", files={"files": ("memo.pdf", b"%PDF-1 data", "application/pdf")},
+                    data={"comment_id": comment["createdId"]})
+    assert [c["text"] for c in detail["comments"]] == ["see attached"]
+    assert [f["name"] for f in detail["comments"][0]["files"]] == ["memo.pdf"]
+    assert hub.as_user(LAWYER).ok("GET", f"/tasks/{task['id']}")["files"][0]["size"] == "1 KB"
+    file_id = detail["files"][0]["id"]
+    assert hub.call("GET", f"/tasks/{task['id']}/files/{file_id}").content == b"%PDF-1 data"
+    assert hub.call("DELETE", f"/tasks/{task['id']}/files/{file_id}").status_code == 200
+
+
+def test_creator_reviews_when_no_reviewer_is_chosen(hub):
+    hub.as_user(PARTNER)
+    assert hub.task("For Anna", assigneeUserId=11)["reviewerUserId"] == 10
+    assert hub.task("For Anna, Ivan checks", assigneeUserId=11, reviewerUserId=12)["reviewerUserId"] == 12
+    assert hub.task("Mine", assigneeUserId=10)["reviewerUserId"] is None
+    assert hub.task("Mine too")["reviewerUserId"] is None
+    task = hub.task("Draft", assigneeUserId=12)
+    sent = hub.as_user(JUNIOR).ok("POST", f"/tasks/{task['id']}/action", json={"action": "submit"})
+    assert (sent["status"], sent["reviewerUserId"]) == ("partner", 10)
+
+
+def test_zip_upload_is_unpacked_into_task_files(hub):
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as archive:
+        archive.writestr("memo.docx", b"doc")
+        archive.writestr("scan.pdf", b"%PDF")
+    task = hub.as_user(PARTNER).task("Pack", assigneeUserId=11)
+    detail = hub.ok("POST", f"/tasks/{task['id']}/files", files={"files": ("pack.zip", buf.getvalue(), "application/x-zip-compressed")},
+                    data={"unpack": "true"})
+    assert sorted(f["name"] for f in detail["files"]) == ["memo.docx", "scan.pdf"]
+    assert detail["archives"] == [{"name": "pack.zip", "unpacked": 2, "keptWhole": "", "skipped": []}]
+    whole = hub.ok("POST", f"/tasks/{task['id']}/files", files={"files": ("pack.zip", buf.getvalue(), "application/zip")})
+    assert "pack.zip" in [f["name"] for f in whole["files"]] and "archives" not in whole

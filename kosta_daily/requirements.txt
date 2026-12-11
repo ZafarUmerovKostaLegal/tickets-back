@@ -9,4 +9,5 @@ pydantic-settings==2.6.1
 httpx==0.28.1
 python-multipart==0.0.17
 pywebpush==2.0.1
+h2==4.2.0
 redis==5.2.0

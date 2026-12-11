@@ -211,14 +211,14 @@ class ChatPushSubscriptionModel(Base):
 
 
 class ChatDeviceTokenModel(Base):
-    """FCM registration token of a mobile app install (APNs goes through FCM)."""
+    """APNs device token of an iOS install; platform is `ios` or `ios-sandbox`."""
 
     __tablename__ = "chat_device_tokens"
 
     id: Mapped[int] = mapped_column(_AUTO_ID, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
     token: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
-    platform: Mapped[str] = mapped_column(String(16), nullable=False, default="android")
+    platform: Mapped[str] = mapped_column(String(16), nullable=False, default="ios")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

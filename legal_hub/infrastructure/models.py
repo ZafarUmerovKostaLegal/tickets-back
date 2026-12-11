@@ -387,3 +387,19 @@ class LegalHubDeletedFileModel(Base):
     deleted_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     deleted_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class LegalHubTaskMailModel(Base):
+    """An Outlook message a task was created from or attached to (lookup by Message-ID / conversation)."""
+
+    __tablename__ = "legal_hub_task_mails"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    message_id: Mapped[str] = mapped_column(String(400), nullable=False, index=True)
+    conversation_id: Mapped[str] = mapped_column(String(400), nullable=False, default="", index=True)
+    subject: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    from_email: Mapped[str] = mapped_column(String(320), nullable=False, default="")
+    from_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    linked_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

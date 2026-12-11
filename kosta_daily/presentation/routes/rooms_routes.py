@@ -317,7 +317,9 @@ async def list_messages(
         raise HTTPException(status_code=404, detail="Room not found")
     has_more = len(items) > limit
     if has_more:
-        items = items[:limit]
+        # Oldest-first page with one extra probe row: drop the probe (the
+        # oldest), never the newest message.
+        items = items[-limit:]
     await session.commit()
     return MessagesListOut(
         items=await _enrich_messages(repo, items, user_id),

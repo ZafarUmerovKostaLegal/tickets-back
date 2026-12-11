@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend_common.jobs import defer, job, worker_running
 from infrastructure.database import _factory
 from infrastructure.config import get_settings
-from infrastructure.fcm_push import FcmCredentials, fcm_credentials, send_fcm
+from infrastructure.apns_push import ApnsCredentials, ApnsTarget, apns_credentials, send_apns
 from infrastructure.models import ROOM_TYPE_DM
 from infrastructure.repositories import ChatRepository
 
@@ -159,16 +159,17 @@ async def deliver_chat_browser_push(
     content_type: str | None = None,
 ) -> None:
     """New-message push to every member except the author and those who muted
-    the room: browsers via Web Push (VAPID), phones via FCM/APNs."""
+    the room: browsers via Web Push (VAPID), iPhones via APNs. Android apps
+    keep their own socket open and notify themselves."""
     ready = _vapid_ready()
-    fcm = fcm_credentials()
-    if ready is None and fcm is None:
+    apns = apns_credentials()
+    if ready is None and apns is None:
         return
     try:
         await _deliver(
             session,
             ready,
-            fcm,
+            apns,
             room_id=room_id,
             author_user_id=author_user_id,
             body=body,
@@ -183,7 +184,7 @@ async def deliver_chat_browser_push(
 async def _deliver(
     session: AsyncSession,
     ready: tuple[str, str, str] | None,
-    fcm: FcmCredentials | None,
+    apns: ApnsCredentials | None,
     *,
     room_id: int,
     author_user_id: int,
@@ -199,7 +200,7 @@ async def _deliver(
     muted = await repo.muted_user_ids(room_id)
     recipients = [uid for uid in await repo.member_user_ids(room_id) if uid != author_user_id and uid not in muted]
     subscriptions = await repo.push_subscriptions_for_users(recipients) if ready else []
-    devices = await repo.device_tokens_for_users(recipients) if fcm else []
+    devices = await repo.device_tokens_for_users(recipients) if apns else []
     if not subscriptions and not devices:
         return
     sender_name, picture = await _sender_profile(author_user_id)
@@ -218,6 +219,7 @@ async def _deliver(
 
     stale_endpoints: list[str] = []
     stale_tokens: list[str] = []
+    moved_tokens: dict[str, str] = {}
 
     async def browsers() -> None:
         if not subscriptions or ready is None:
@@ -258,23 +260,25 @@ async def _deliver(
         stale_endpoints.extend(endpoint for endpoint in expired if endpoint)
 
     async def phones() -> None:
-        if not devices or fcm is None:
+        if not devices or apns is None:
             return
-        stale_tokens.extend(
-            await send_fcm(
-                fcm,
-                [row.token for row in devices],
-                room_id=room_id,
-                title=title,
-                body=text,
-            )
+        result = await send_apns(
+            apns,
+            [ApnsTarget(row.token, row.platform) for row in devices],
+            room_id=room_id,
+            title=title,
+            body=text,
         )
+        stale_tokens.extend(result.dead)
+        moved_tokens.update(result.moved)
 
     await asyncio.gather(browsers(), phones())
     for endpoint in stale_endpoints:
         await repo.delete_push_subscription_by_endpoint(endpoint)
     await repo.delete_device_tokens(stale_tokens)
-    if stale_endpoints or stale_tokens:
+    for token, platform in moved_tokens.items():
+        await repo.set_device_platform(token, platform)
+    if stale_endpoints or stale_tokens or moved_tokens:
         await session.commit()
 
 

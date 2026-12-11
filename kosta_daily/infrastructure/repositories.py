@@ -495,6 +495,13 @@ class ChatRepository:
             delete(ChatDeviceTokenModel).where(ChatDeviceTokenModel.token.in_(tokens))
         )
 
+    async def set_device_platform(self, token: str, platform: str) -> None:
+        await self._session.execute(
+            update(ChatDeviceTokenModel)
+            .where(ChatDeviceTokenModel.token == token)
+            .values(platform=platform, updated_at=_utc_now())
+        )
+
     async def device_tokens_for_users(self, user_ids: list[int]) -> list[ChatDeviceTokenModel]:
         ids = sorted({int(x) for x in user_ids if int(x) > 0})
         if not ids:

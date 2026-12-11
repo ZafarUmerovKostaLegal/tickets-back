@@ -30,7 +30,7 @@ class PushUnsubscribeIn(BaseModel):
 
 class DeviceTokenIn(BaseModel):
     token: str = Field(min_length=16, max_length=4096)
-    platform: Literal["android", "ios"]
+    platform: Literal["ios", "ios-sandbox"]
 
 
 class DeviceTokenDeleteIn(BaseModel):
@@ -79,7 +79,7 @@ async def save_device_token(
     user_id: Annotated[int, Depends(get_current_user_id)],
     session: AsyncSession = Depends(get_session),
 ):
-    """Mobile app's FCM token; the latest signed-in user on the device owns it."""
+    """iOS app's APNs token; the latest signed-in user on the device owns it."""
     repo = ChatRepository(session)
     await repo.upsert_device_token(user_id, body.token.strip(), body.platform)
     await session.commit()

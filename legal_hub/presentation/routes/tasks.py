@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timezone
 from uuid import uuid4
 
@@ -9,10 +10,12 @@ from fastapi.responses import Response
 from backend_common.jobs import defer
 from backend_common.media_response import stored_file_headers
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer as defer_column
 
 from application import live
+from application.archives import UploadRejected, expand_upload
 from application.task_mail import public_actor
 from application.views import TASK_PRIORITIES, TASK_STATUSES, TASK_VIEWS, task_in_view
 from infrastructure.database import get_session
@@ -23,6 +26,7 @@ from infrastructure.models import (
     LegalHubTaskEventModel,
     LegalHubDeletedFileModel,
     LegalHubTaskFileModel,
+    LegalHubTaskMailModel,
     LegalHubTaskModel,
 )
 from application.teams import TeamScope
@@ -30,6 +34,31 @@ from presentation.deps import require_user
 from presentation.routes.teams import in_scope, scope_or_503, scoped_tasks
 
 router = APIRouter(tags=["legal-hub"])
+
+
+class MailRef(BaseModel):
+    messageId: str = Field(min_length=1, max_length=400)
+    conversationId: str = Field(default="", max_length=400)
+    subject: str = Field(default="", max_length=500)
+    fromEmail: str = Field(default="", max_length=320)
+    fromName: str = Field(default="", max_length=200)
+
+    @field_validator("messageId")
+    @classmethod
+    def _message(cls, value: str) -> str:
+        value = normalize_message_id(value)
+        if not value:
+            raise ValueError("Пустой Message-ID")
+        return value
+
+    @field_validator("conversationId", "subject", "fromEmail", "fromName")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
+
+
+def normalize_message_id(value: str) -> str:
+    return value.strip().strip("<>").strip().lower()
 
 
 class TaskWrite(BaseModel):
@@ -48,6 +77,9 @@ class TaskWrite(BaseModel):
     boardColumn: str = Field(default="", max_length=40)
     assigneeName: str = Field(default="", max_length=200)
     assigneeCode: str = Field(default="", max_length=16)
+    important: bool = False
+    checks: list[str] = Field(default_factory=list, max_length=50)
+    mail: MailRef | None = None
 
     @field_validator("status")
     @classmethod
@@ -55,6 +87,11 @@ class TaskWrite(BaseModel):
         if value not in TASK_STATUSES:
             raise ValueError("Неизвестный статус задачи")
         return value
+
+    @field_validator("checks")
+    @classmethod
+    def _checks(cls, value: list[str]) -> list[str]:
+        return [item.strip()[:500] for item in value if item and item.strip()]
 
     @field_validator("title", "description", "projectLabel", "projectId", "instructions", "boardColumn", "assigneeName", "assigneeCode", "priority")
     @classmethod
@@ -129,6 +166,16 @@ class CheckIn(BaseModel):
 class CheckPatch(BaseModel):
     done: bool | None = None
     label: str | None = Field(default=None, max_length=500)
+
+
+_background_jobs: set[asyncio.Task] = set()
+
+
+def _background(work) -> None:
+    """Notifications must not hold the answer: the comment is already saved."""
+    task = asyncio.get_running_loop().create_task(work)
+    _background_jobs.add(task)
+    task.add_done_callback(_background_jobs.discard)
 
 
 def _user_id(user: dict) -> int:
@@ -306,6 +353,8 @@ async def create_task(
     uid = _user_id(user)
     assignee = _positive_user(body.assigneeUserId, "исполнитель") or uid
     reviewer = _positive_user(body.reviewerUserId, "проверяющий")
+    if reviewer is None and assignee != uid:
+        reviewer = uid
     scope = await _ensure_teammate(session, user, assignee, "Исполнитель")
     await _ensure_teammate(session, user, reviewer, "Проверяющий", scope)
     now = datetime.now(timezone.utc)
@@ -326,11 +375,23 @@ async def create_task(
         board_column=body.boardColumn,
         assignee_name=body.assigneeName,
         assignee_code=body.assigneeCode,
+        important=body.important,
         due_on=body.dueOn,
         created_at=now,
         updated_at=now,
     )
     session.add(row)
+    for position, label in enumerate(body.checks):
+        session.add(LegalHubTaskCheckModel(
+            id=str(uuid4()),
+            task_id=row.id,
+            label=label,
+            done=False,
+            position=position,
+            created_at=now,
+        ))
+    if body.mail is not None:
+        session.add(_mail_row(row.id, body.mail, uid, now))
     session.add(LegalHubTaskEventModel(
         id=str(uuid4()),
         task_id=row.id,
@@ -356,6 +417,103 @@ async def create_task(
     return _payload(row)
 
 
+def _mail_row(task_id: str, mail: MailRef, uid: int, now: datetime) -> LegalHubTaskMailModel:
+    return LegalHubTaskMailModel(
+        id=str(uuid4()),
+        task_id=task_id,
+        message_id=mail.messageId,
+        conversation_id=mail.conversationId,
+        subject=mail.subject,
+        from_email=mail.fromEmail,
+        from_name=mail.fromName,
+        linked_by_user_id=uid,
+        created_at=now,
+    )
+
+
+def _mail_out(item: LegalHubTaskMailModel) -> dict:
+    return {
+        "id": item.id,
+        "messageId": item.message_id,
+        "conversationId": item.conversation_id,
+        "subject": item.subject,
+        "fromEmail": item.from_email,
+        "fromName": item.from_name,
+        "createdAt": item.created_at.isoformat(),
+    }
+
+
+@router.get("/mail-tasks")
+async def mail_tasks(
+    messageId: str = Query(default="", max_length=400),
+    conversationId: str = Query(default="", max_length=400),
+    session: AsyncSession = Depends(get_session),
+    user: dict = Depends(require_user),
+):
+    """Tasks linked to an Outlook message or to its conversation, limited to what the viewer may open."""
+    message = normalize_message_id(messageId)
+    conversation = conversationId.strip()
+    if not message and not conversation:
+        return {"items": []}
+    clauses = []
+    if message:
+        clauses.append(LegalHubTaskMailModel.message_id == message)
+    if conversation:
+        clauses.append(LegalHubTaskMailModel.conversation_id == conversation)
+    links = list(await session.scalars(
+        select(LegalHubTaskMailModel).where(or_(*clauses)).order_by(LegalHubTaskMailModel.created_at.desc()).limit(200)
+    ))
+    if not links:
+        return {"items": []}
+    ids = list(dict.fromkeys(link.task_id for link in links))
+    rows = {row.id: row for row in await session.scalars(select(LegalHubTaskModel).where(LegalHubTaskModel.id.in_(ids)))}
+    uid = _user_id(user)
+    scope: TeamScope | None = None
+    visible: list[LegalHubTaskModel] = []
+    for task_id in ids:
+        row = rows.get(task_id)
+        if row is None:
+            continue
+        if not _involved(row, uid):
+            if scope is None:
+                try:
+                    scope = await scope_or_503(session, user)
+                except HTTPException:
+                    continue
+            if not in_scope(row, scope):
+                continue
+        visible.append(row)
+    counts = await _card_counts(session, [row.id for row in visible])
+    items = []
+    for row in visible:
+        same = any(link.task_id == row.id and message and link.message_id == message for link in links)
+        items.append({**_payload(row), **counts.get(row.id, {}), "sameMessage": same})
+    return {"items": items}
+
+
+@router.post("/tasks/{task_id}/mails", status_code=201)
+async def link_mail(
+    task_id: str,
+    body: MailRef,
+    session: AsyncSession = Depends(get_session),
+    user: dict = Depends(require_user),
+):
+    row = await _task_or_404(session, task_id, user)
+    existing = await session.scalar(
+        select(LegalHubTaskMailModel.id).where(
+            LegalHubTaskMailModel.task_id == row.id,
+            LegalHubTaskMailModel.message_id == body.messageId,
+        )
+    )
+    if existing is None:
+        now = datetime.now(timezone.utc)
+        session.add(_mail_row(row.id, body, _user_id(user), now))
+        row.updated_at = now
+        await session.commit()
+        await _announce(session, row, user, "activity")
+    return await _detail(session, row)
+
+
 async def _detail(session: AsyncSession, row: LegalHubTaskModel) -> dict:
     comments = list(await session.scalars(
         select(LegalHubTaskCommentModel)
@@ -364,6 +522,7 @@ async def _detail(session: AsyncSession, row: LegalHubTaskModel) -> dict:
     ))
     files = list(await session.scalars(
         select(LegalHubTaskFileModel)
+        .options(defer_column(LegalHubTaskFileModel.content))
         .where(LegalHubTaskFileModel.task_id == row.id)
         .order_by(LegalHubTaskFileModel.created_at.asc())
     ))
@@ -382,7 +541,13 @@ async def _detail(session: AsyncSession, row: LegalHubTaskModel) -> dict:
         .where(LegalHubTaskCheckNoteModel.check_id.in_([item.id for item in checks] or [""]))
         .order_by(LegalHubTaskCheckNoteModel.created_at.asc())
     )) if checks else []
+    mails = list(await session.scalars(
+        select(LegalHubTaskMailModel)
+        .where(LegalHubTaskMailModel.task_id == row.id)
+        .order_by(LegalHubTaskMailModel.created_at.asc())
+    ))
     payload = _payload(row)
+    payload["mails"] = [_mail_out(item) for item in mails]
 
     def _file(item: LegalHubTaskFileModel) -> dict:
         return {
@@ -613,7 +778,6 @@ async def patch_task(
     return _payload(row)
 
 
-MAX_FILE_BYTES = 15 * 1024 * 1024
 
 
 async def _task_or_404(session: AsyncSession, task_id: str, user: dict) -> LegalHubTaskModel:
@@ -658,7 +822,7 @@ async def add_comment(
     recipients = {row.assignee_user_id, row.created_by_user_id}
     recipients.discard(_user_id(user))
     for recipient in recipients:
-        await defer(
+        _background(defer(
             "legal_hub.notify_assignee",
             authorization=str(user.get("authorization") or ""),
             assignee_user_id=recipient,
@@ -667,7 +831,7 @@ async def add_comment(
             project=row.project_label,
             due_on=None,
             kind="comment",
-        )
+        ))
     detail = await _detail(session, row)
     detail["createdId"] = comment.id
     await _announce(session, row, user, "comment")
@@ -680,6 +844,7 @@ async def add_files(
     files: list[UploadFile] = File(...),
     check_id: str | None = Form(default=None),
     comment_id: str | None = Form(default=None),
+    unpack: bool = Form(default=False),
     session: AsyncSession = Depends(get_session),
     user: dict = Depends(require_user),
 ):
@@ -696,41 +861,55 @@ async def add_files(
             raise HTTPException(status_code=400, detail="Комментарий не найден")
     now = datetime.now(timezone.utc)
     stored = 0
+    archives: list[dict] = []
     for upload in files:
         content = await upload.read()
         if not content:
             continue
-        if len(content) > MAX_FILE_BYTES:
-            raise HTTPException(status_code=400, detail="Файл больше 15 МБ")
         name = (upload.filename or "file").strip()[:300] or "file"
-        session.add(LegalHubTaskFileModel(
-            id=str(uuid4()),
-            task_id=row.id,
-            name=name,
-            content_type=(upload.content_type or "application/octet-stream")[:120],
-            size_bytes=len(content),
-            content=content,
-            created_by_user_id=_user_id(user),
-            created_at=now,
-            check_id=linked_check,
-            comment_id=linked_comment,
-        ))
-        session.add(LegalHubTaskEventModel(
-            id=str(uuid4()),
-            task_id=row.id,
-            kind="file",
-            actor_name=_display(user),
-            actor_user_id=_user_id(user),
-            text=name,
-            created_at=now,
-        ))
-        stored += 1
+        try:
+            expanded = expand_upload(name, content, upload.content_type or "application/octet-stream", unpack=unpack)
+        except UploadRejected as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if expanded.archive:
+            archives.append({
+                "name": expanded.archive,
+                "unpacked": expanded.unpacked,
+                "keptWhole": expanded.kept_whole,
+                "skipped": expanded.skipped,
+            })
+        for part in expanded.parts:
+            session.add(LegalHubTaskFileModel(
+                id=str(uuid4()),
+                task_id=row.id,
+                name=part.name,
+                content_type=part.content_type[:120],
+                size_bytes=len(part.content),
+                content=part.content,
+                created_by_user_id=_user_id(user),
+                created_at=now,
+                check_id=linked_check,
+                comment_id=linked_comment,
+            ))
+            session.add(LegalHubTaskEventModel(
+                id=str(uuid4()),
+                task_id=row.id,
+                kind="file",
+                actor_name=_display(user),
+                actor_user_id=_user_id(user),
+                text=f"{part.name} (из {expanded.archive})" if expanded.unpacked else part.name,
+                created_at=now,
+            ))
+            stored += 1
     if stored == 0:
         raise HTTPException(status_code=400, detail="Выберите файл")
     row.updated_at = now
     await session.commit()
     await _announce(session, row, user, "activity")
-    return await _detail(session, row)
+    detail = await _detail(session, row)
+    if archives:
+        detail["archives"] = archives
+    return detail
 
 
 @router.get("/tasks/{task_id}/files/{file_id}")
