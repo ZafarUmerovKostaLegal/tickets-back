@@ -681,18 +681,16 @@ async def get_time_report(
     totals_all = _totals_from_group_rows(all_rows)
     package_fee_total = _ZERO
     package_months_out: list[dict[str, Any]] = []
+    split_entries_by_month: dict[tuple[str, tuple[int, int]], list[TimeEntryModel]] = defaultdict(list)
+    if package_months_by_project:
+        for e in entries:
+            if package_splits.get(str(e.id)):
+                split_entries_by_month[(str(e.project_id), month_key(e.work_date))].append(e)
     for pid, summaries in package_months_by_project.items():
         p = projects_map.get(pid)
         for s in summaries:
             oa = _ZERO
-            for e in entries:
-                if str(e.project_id) != pid:
-                    continue
-                if month_key(e.work_date) != (s.year, s.month):
-                    continue
-                sp = package_splits.get(str(e.id))
-                if not sp:
-                    continue
+            for e in split_entries_by_month.get((pid, (s.year, s.month)), ()):
                 a, _ = _entry_billable_amount_with_package(
                     e,
                     project_currency=(getattr(p, "currency", None) or "USD") if p else "USD",
