@@ -2,13 +2,13 @@
 
 import pytest
 
-from infrastructure.meeting_links import (
+from office.call_schedule.infrastructure.meeting_links import (
     classify_meeting_url,
     event_body_text,
     event_meeting_urls_from_body_object,
     extract_https_urls,
 )
-from infrastructure.graph_mailbox import _enrich_event_with_join_url
+from office.call_schedule.infrastructure.graph_mailbox import _enrich_event_with_join_url
 
 
 def test_classify_meeting_url() -> None:

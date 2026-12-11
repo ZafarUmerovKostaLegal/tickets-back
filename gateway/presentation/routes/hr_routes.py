@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/v1/hr", tags=["hr"])
 _HR_503_HINT = (
     "Gateway не достучался до микросервиса HR. Проверьте: "
     "1) контейнер hr запущен; "
-    "2) HR_SERVICE_URL=http://hr:1250; "
+    "2) HR_SERVICE_URL=http://office:1250; "
     "3) GET /health/hr"
 )
 

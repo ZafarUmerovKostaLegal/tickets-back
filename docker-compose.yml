@@ -5,27 +5,25 @@ services:
       context: .
       dockerfile: gateway/Dockerfile
     restart: unless-stopped
-    # Published on localhost only: nginx on this host reaches it at 127.0.0.1:1234, the internet does not.
-    # If nginx runs on another machine, set GATEWAY_BIND to this host's private IP (or 0.0.0.0) in .env.
     ports:
-      - "${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-1234}:1234"
+      - "${GATEWAY_BIND:-0.0.0.0}:${GATEWAY_PORT:-1234}:1234"
     environment:
       - DATABASE_URL=${GATEWAY_DATABASE_URL:-postgresql://gateway:gateway@users_db:5432/kosta_users}
       - MEDIA_PATH=${MEDIA_PATH:-/app/media}
       - GATEWAY_BASE_URL=${GATEWAY_BASE_URL:-http://localhost:1234}
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - TICKETS_SERVICE_URL=${TICKETS_SERVICE_URL:-http://tickets:1235}
-      - NOTIFICATIONS_SERVICE_URL=${NOTIFICATIONS_SERVICE_URL:-http://notifications:1237}
-      - INVENTORY_SERVICE_URL=${INVENTORY_SERVICE_URL:-http://inventory:1238}
-      - TODOS_SERVICE_URL=${TODOS_SERVICE_URL:-http://todos:1240}
+      - TICKETS_SERVICE_URL=http://office:1235
+      - NOTIFICATIONS_SERVICE_URL=http://office:1237
+      - INVENTORY_SERVICE_URL=http://office:1238
+      - TODOS_SERVICE_URL=http://office:1240
       - TIME_TRACKING_SERVICE_URL=${TIME_TRACKING_SERVICE_URL:-http://time_tracking:1241}
       - EXPENSES_SERVICE_URL=${EXPENSES_SERVICE_URL:-http://expenses:1242}
-      - ATTENDANCE_SERVICE_URL=${ATTENDANCE_SERVICE_URL:-http://attendance:1239}
-      - VACATION_SERVICE_URL=${VACATION_SERVICE_URL:-http://vacation:1244}
-      - CALL_SCHEDULE_SERVICE_URL=${CALL_SCHEDULE_SERVICE_URL:-http://call_schedule:1245}
-      - CONTACTS_SERVICE_URL=${CONTACTS_SERVICE_URL:-http://contacts:1248}
+      - ATTENDANCE_SERVICE_URL=http://office:1239
+      - VACATION_SERVICE_URL=http://office:1244
+      - CALL_SCHEDULE_SERVICE_URL=http://office:1245
+      - CONTACTS_SERVICE_URL=http://office:1248
       - CORRESPONDENCE_SERVICE_URL=${CORRESPONDENCE_SERVICE_URL:-http://correspondence:1249}
-      - HR_SERVICE_URL=${HR_SERVICE_URL:-http://hr:1250}
+      - HR_SERVICE_URL=http://office:1250
       - LEGAL_HUB_SERVICE_URL=${LEGAL_HUB_SERVICE_URL:-http://legal_hub:1254}
       - FILE_MANAGER_SERVICE_URL=${FILE_MANAGER_SERVICE_URL:-http://file_manager:1255}
       - KOSTA_DAILY_SERVICE_URL=${KOSTA_DAILY_SERVICE_URL:-http://kosta_daily:1251}
@@ -64,29 +62,11 @@ services:
         condition: service_healthy
       auth:
         condition: service_healthy
-      tickets:
-        condition: service_started
-      notifications:
-        condition: service_started
-      inventory:
-        condition: service_started
-      todos:
-        condition: service_started
       time_tracking:
         condition: service_started
       expenses:
         condition: service_started
-      attendance:
-        condition: service_started
-      vacation:
-        condition: service_started
-      call_schedule:
-        condition: service_started
-      contacts:
-        condition: service_started
       correspondence:
-        condition: service_started
-      hr:
         condition: service_started
       legal_hub:
         condition: service_started
@@ -96,58 +76,139 @@ services:
         condition: service_started
       file_guard:
         condition: service_started
+      office:
+        condition: service_started
       redis:
         condition: service_started
 
-  contacts:
+  # tickets, notifications, inventory, attendance, todos, vacation, call_schedule, contacts, hr: one container.
+  # Each module keeps its old port. Its settings are the old container's, prefixed with MODULE__ (office/modules.py).
+  # Databases and volumes are the same ones as before; office refuses to start a module whose database
+  # is missing or has none of its tables (office/guard.py). Check before switching:
+  #   docker compose run --rm --no-deps office python -m office.check
+  office:
     build:
       context: .
-      dockerfile: contacts/Dockerfile
+      dockerfile: office/Dockerfile
     restart: unless-stopped
     environment:
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - TIME_TRACKING_SERVICE_URL=${TIME_TRACKING_SERVICE_URL:-http://time_tracking:1241}
-      - DATABASE_URL=${CONTACTS_DATABASE_URL:-sqlite+aiosqlite:///./data/contacts.db}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - OFFICE_MODULES=${OFFICE_MODULES:-all}
+
+      - TICKETS__DATABASE_URL=${TICKETS_DATABASE_URL:-postgresql://tickets:tickets@tickets_db:5432/kosta_tickets}
+      - TICKETS__MEDIA_PATH=${MEDIA_PATH:-/app/media}
+
+      - NOTIFICATIONS__DATABASE_URL=${NOTIFICATIONS_DATABASE_URL:-postgresql://notifications:notifications@notifications_db:5432/kosta_notifications}
+      - NOTIFICATIONS__MEDIA_PATH=${MEDIA_PATH:-/app/media}
+
+      - INVENTORY__DATABASE_URL=${INVENTORY_DATABASE_URL:-postgresql://inventory:inventory@inventory_db:5432/kosta_inventory}
+      - INVENTORY__MEDIA_PATH=${MEDIA_PATH:-/app/media}
+
+      - ATTENDANCE__DATABASE_URL=${ATTENDANCE_DATABASE_URL:-postgresql://attendance:attendance@attendance_db:5432/kosta_attendance}
+      - ATTENDANCE__MEDIA_PATH=${MEDIA_PATH:-/app/media}
+      - ATTENDANCE__HIKVISION_DEVICE_IP=${HIKVISION_DEVICE_IP:-}
+      - ATTENDANCE__HIKVISION_DEVICE_IPS=${HIKVISION_DEVICE_IPS:-}
+      - ATTENDANCE__HIKVISION_DEVICE_PORT=${HIKVISION_DEVICE_PORT:-80}
+      - ATTENDANCE__HIKVISION_DEVICE_USER=${HIKVISION_DEVICE_USER:-admin}
+      - ATTENDANCE__HIKVISION_DEVICE_PASSWORD=${HIKVISION_DEVICE_PASSWORD:-}
+      - ATTENDANCE__HIKVISION_REQUEST_TIMEOUT=${HIKVISION_REQUEST_TIMEOUT:-60}
+      - ATTENDANCE__ATTENDANCE_INGEST_ENABLED=${ATTENDANCE_INGEST_ENABLED:-true}
+      - ATTENDANCE__ATTENDANCE_INGEST_INTERVAL_SEC=${ATTENDANCE_INGEST_INTERVAL_SEC:-300}
+      - ATTENDANCE__ATTENDANCE_INGEST_LOOKBACK_MINUTES=${ATTENDANCE_INGEST_LOOKBACK_MINUTES:-180}
+      - ATTENDANCE__ATTENDANCE_INGEST_MAX_RECORDS_PER_DEVICE=${ATTENDANCE_INGEST_MAX_RECORDS_PER_DEVICE:-10000}
+      - ATTENDANCE__ATTENDANCE_BACKFILL_FROM=${ATTENDANCE_BACKFILL_FROM:-}
+      - ATTENDANCE__ATTENDANCE_BACKFILL_TO=${ATTENDANCE_BACKFILL_TO:-}
+
+      - TODOS__DATABASE_URL=${TODOS_DATABASE_URL:-postgresql://todos:todos@todos_db:5432/kosta_todos}
+      - TODOS__MEDIA_PATH=${MEDIA_PATH:-/app/media}
+      - TODOS__MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-15}
+      - TODOS__NOTIFICATION_PUSH_URL=${NOTIFICATION_PUSH_URL:-http://gateway:1234/api/v1/notifications/system}
+      - TODOS__OUTLOOK_TOKEN_FERNET_KEY=${OUTLOOK_TOKEN_FERNET_KEY:-}
+      - TODOS__MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID:-}
+      - TODOS__MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID:-}
+      - TODOS__MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET:-}
+      - TODOS__MICROSOFT_REDIRECT_URI=${MICROSOFT_REDIRECT_URI:-}
+      - TODOS__CALENDAR_CONNECTED_REDIRECT_URL=${CALENDAR_CONNECTED_REDIRECT_URL:-}
+
+      - VACATION__VACATION_USE_EXPLICIT_DATABASE_URL=${VACATION_USE_EXPLICIT_DATABASE_URL:-false}
+      - VACATION__VACATION_DB_USER=${VACATION_DB_USER:-vacation}
+      - VACATION__VACATION_DB_PASSWORD=${VACATION_DB_PASSWORD:-vacation}
+      - VACATION__VACATION_DB_NAME=${VACATION_DB_NAME:-kosta_vacation}
+      - VACATION__VACATION_DB_HOST=${VACATION_DB_HOST:-vacation_db}
+      - VACATION__VACATION_DB_PORT=${VACATION_DB_PORT:-5432}
+      - VACATION__GATEWAY_BASE_URL=${GATEWAY_BASE_URL:-http://localhost:1234}
+      - VACATION__FRONTEND_URL=${FRONTEND_URL:-}
+      - VACATION__MEDIA_PATH=${MEDIA_PATH:-/app/media}
+      - VACATION__VACATION_SMTP_HOST=${VACATION_SMTP_HOST:-${EXPENSE_SMTP_HOST:-}}
+      - VACATION__VACATION_SMTP_PORT=${VACATION_SMTP_PORT:-${EXPENSE_SMTP_PORT:-587}}
+      - VACATION__VACATION_SMTP_USER=${VACATION_SMTP_USER:-${EXPENSE_SMTP_USER:-}}
+      - VACATION__VACATION_SMTP_PASSWORD=${VACATION_SMTP_PASSWORD:-${EXPENSE_SMTP_PASSWORD:-}}
+      - VACATION__VACATION_SMTP_USE_TLS=${VACATION_SMTP_USE_TLS:-true}
+      - VACATION__VACATION_MAIL_FROM=${VACATION_MAIL_FROM:-${EXPENSE_MAIL_FROM:-}}
+      - VACATION__VACATION_MAIL_BCC=${VACATION_MAIL_BCC:-}
+      - VACATION__VACATION_EMAIL_ACTION_SECRET=${VACATION_EMAIL_ACTION_SECRET:-}
+      - VACATION__VACATION_EMAIL_ACTION_TTL_SECONDS=${VACATION_EMAIL_ACTION_TTL_SECONDS:-1209600}
+      - VACATION__VACATION_EMAIL_ACTION_CONFIRM_STEP=${VACATION_EMAIL_ACTION_CONFIRM_STEP:-true}
+      - VACATION__VACATION_ANNUAL_ENTITLED_DAYS=${VACATION_ANNUAL_ENTITLED_DAYS:-21}
+      - VACATION__VACATION_MIN_CONTINUOUS_DAYS=${VACATION_MIN_CONTINUOUS_DAYS:-14}
+      - VACATION__VACATION_MANAGING_PARTNER_EMAIL=${VACATION_MANAGING_PARTNER_EMAIL:-aakhmadjonov@kostalegal.com}
+      - VACATION__VACATION_MANAGING_PARTNER_NAME=${VACATION_MANAGING_PARTNER_NAME:-Azizbek Akhmadjonov}
+
+      - CALL_SCHEDULE__AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
+      - CALL_SCHEDULE__DATABASE_URL=${CALL_SCHEDULE_DATABASE_URL:-postgresql://call_schedule:call_schedule@call_schedule_db:5432/kosta_call_schedule}
+      - CALL_SCHEDULE__MEDIA_PATH=${MEDIA_PATH:-/app/media}
+      - CALL_SCHEDULE__MAX_UPLOAD_MB=${CALL_SCHEDULE_MAX_UPLOAD_MB:-50}
+      - CALL_SCHEDULE__CALL_SCHEDULE_MAILBOX=${CALL_SCHEDULE_MAILBOX:-info@kostalegal.com}
+      - CALL_SCHEDULE__MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID:-}
+      - CALL_SCHEDULE__MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID:-}
+      - CALL_SCHEDULE__MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET:-}
+      - CALL_SCHEDULE__CALL_SCHEDULE_MICROSOFT_TENANT_ID=${CALL_SCHEDULE_MICROSOFT_TENANT_ID:-}
+      - CALL_SCHEDULE__CALL_SCHEDULE_MICROSOFT_CLIENT_ID=${CALL_SCHEDULE_MICROSOFT_CLIENT_ID:-}
+      - CALL_SCHEDULE__CALL_SCHEDULE_MICROSOFT_CLIENT_SECRET=${CALL_SCHEDULE_MICROSOFT_CLIENT_SECRET:-}
+      - CALL_SCHEDULE__AZURE_TENANT_ID=${AZURE_TENANT_ID:-}
+      - CALL_SCHEDULE__AZURE_CLIENT_ID=${AZURE_CLIENT_ID:-}
+      - CALL_SCHEDULE__AZURE_CLIENT_SECRET=${AZURE_CLIENT_SECRET:-}
+
+      # contacts and hr keep SQLite in their volumes; a URL of ./data/... (as in the old containers) means DATA_DIR.
+      - CONTACTS__TIME_TRACKING_SERVICE_URL=${TIME_TRACKING_SERVICE_URL:-http://time_tracking:1241}
+      - CONTACTS__DATABASE_URL=${CONTACTS_DATABASE_URL:-sqlite+aiosqlite:///./data/contacts.db}
+      - CONTACTS__DATA_DIR=/data/contacts
+
+      - HR__AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
+      - HR__DATABASE_URL=${HR_DATABASE_URL:-sqlite+aiosqlite:///./data/hr.db}
+      - HR__DATA_DIR=/data/hr
+      - HR__MEDIA_PATH=/data/hr/media
     volumes:
-      - contacts_data:/app/data
+      - media_storage:/app/media
+      - contacts_data:/data/contacts
+      - hr_data:/data/hr
     healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1248/health\", timeout=3)"' ]
+      test: [ "CMD", "python", "-m", "office.healthcheck" ]
       interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     depends_on:
+      tickets_db:
+        condition: service_healthy
+      notifications_db:
+        condition: service_healthy
+      inventory_db:
+        condition: service_healthy
+      attendance_db:
+        condition: service_healthy
+      todos_db:
+        condition: service_healthy
+      vacation_db:
+        condition: service_healthy
+      call_schedule_db:
+        condition: service_healthy
       auth:
         condition: service_healthy
       time_tracking:
         condition: service_started
-      redis:
-        condition: service_started
-
-  hr:
-    build:
-      context: .
-      dockerfile: hr/Dockerfile
-    restart: unless-stopped
-    environment:
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
-      - DATABASE_URL=${HR_DATABASE_URL:-sqlite+aiosqlite:///./data/hr.db}
-      - MEDIA_PATH=/app/data/media
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-    volumes:
-      - hr_data:/app/data
-    healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1250/health\", timeout=3)"' ]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    depends_on:
-      auth:
-        condition: service_healthy
       redis:
         condition: service_started
 
@@ -169,7 +230,7 @@ services:
       - LEGAL_HUB_SMTP_USE_TLS=${LEGAL_HUB_SMTP_USE_TLS:-${EXPENSE_SMTP_USE_TLS:-true}}
       - LEGAL_HUB_MAIL_FROM=${LEGAL_HUB_MAIL_FROM:-${EXPENSE_MAIL_FROM:-}}
       - NOTIFICATION_PUSH_URL=${NOTIFICATION_PUSH_URL:-http://gateway:1234/api/v1/notifications/system}
-      - NOTIFICATIONS_SERVICE_URL=${NOTIFICATIONS_SERVICE_URL:-http://notifications:1237}
+      - NOTIFICATIONS_SERVICE_URL=http://office:1237
       - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     volumes:
@@ -267,7 +328,7 @@ services:
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
       - CORRESPONDENCE_MAX_FILE_BYTES=${CORRESPONDENCE_MAX_FILE_BYTES:-15728640}
       - NOTIFICATION_PUSH_URL=${NOTIFICATION_PUSH_URL:-http://gateway:1234/api/v1/notifications/system}
-      - NOTIFICATIONS_SERVICE_URL=${NOTIFICATIONS_SERVICE_URL:-http://notifications:1237}
+      - NOTIFICATIONS_SERVICE_URL=http://office:1237
       - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
       - EXPENSE_SMTP_HOST=${EXPENSE_SMTP_HOST:-}
       - EXPENSE_SMTP_PORT=${EXPENSE_SMTP_PORT:-587}
@@ -323,44 +384,6 @@ services:
       timeout: 5s
       retries: 5
 
-  call_schedule:
-    build:
-      context: .
-      dockerfile: call_schedule/Dockerfile
-    restart: unless-stopped
-    environment:
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
-      - DATABASE_URL=${CALL_SCHEDULE_DATABASE_URL:-postgresql://call_schedule:call_schedule@call_schedule_db:5432/kosta_call_schedule}
-      - MEDIA_PATH=${MEDIA_PATH:-/app/media}
-      - MAX_UPLOAD_MB=${CALL_SCHEDULE_MAX_UPLOAD_MB:-50}
-      - CALL_SCHEDULE_MAILBOX=${CALL_SCHEDULE_MAILBOX:-info@kostalegal.com}
-      - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID:-}
-      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID:-}
-      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET:-}
-      - CALL_SCHEDULE_MICROSOFT_TENANT_ID=${CALL_SCHEDULE_MICROSOFT_TENANT_ID:-}
-      - CALL_SCHEDULE_MICROSOFT_CLIENT_ID=${CALL_SCHEDULE_MICROSOFT_CLIENT_ID:-}
-      - CALL_SCHEDULE_MICROSOFT_CLIENT_SECRET=${CALL_SCHEDULE_MICROSOFT_CLIENT_SECRET:-}
-      - AZURE_TENANT_ID=${AZURE_TENANT_ID:-}
-      - AZURE_CLIENT_ID=${AZURE_CLIENT_ID:-}
-      - AZURE_CLIENT_SECRET=${AZURE_CLIENT_SECRET:-}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-    volumes:
-      - media_storage:/app/media
-    healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1245/health\", timeout=3)"' ]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    depends_on:
-      call_schedule_db:
-        condition: service_healthy
-      auth:
-        condition: service_healthy
-      redis:
-        condition: service_started
-
   call_schedule_db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -408,30 +431,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-
-  tickets:
-    build:
-      context: .
-      dockerfile: tickets/Dockerfile
-    restart: unless-stopped
-    environment:
-      - DATABASE_URL=${TICKETS_DATABASE_URL:-postgresql://tickets:tickets@tickets_db:5432/kosta_tickets}
-      - MEDIA_PATH=${MEDIA_PATH:-/app/media}
-      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-    volumes:
-      - media_storage:/app/media
-    healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1235/health\", timeout=3)"' ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    depends_on:
-      tickets_db:
-        condition: service_healthy
-      redis:
-        condition: service_started
 
   tickets_db:
     image: postgres:16-alpine
@@ -488,31 +487,6 @@ services:
       redis:
         condition: service_started
 
-  notifications:
-    build:
-      context: .
-      dockerfile: notifications/Dockerfile
-    restart: unless-stopped
-    environment:
-      - DATABASE_URL=${NOTIFICATIONS_DATABASE_URL:-postgresql://notifications:notifications@notifications_db:5432/kosta_notifications}
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - MEDIA_PATH=${MEDIA_PATH:-/app/media}
-      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-    volumes:
-      - media_storage:/app/media
-    healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1237/health\", timeout=3)"' ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    depends_on:
-      notifications_db:
-        condition: service_healthy
-      redis:
-        condition: service_started
-
   notifications_db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -528,30 +502,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-
-  inventory:
-    build:
-      context: .
-      dockerfile: inventory/Dockerfile
-    restart: unless-stopped
-    environment:
-      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
-      - DATABASE_URL=${INVENTORY_DATABASE_URL:-postgresql://inventory:inventory@inventory_db:5432/kosta_inventory}
-      - MEDIA_PATH=${MEDIA_PATH:-/app/media}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-    volumes:
-      - media_storage:/app/media
-    healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1238/health\", timeout=3)"' ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    depends_on:
-      inventory_db:
-        condition: service_healthy
-      redis:
-        condition: service_started
 
   inventory_db:
     image: postgres:16-alpine
@@ -569,42 +519,6 @@ services:
       timeout: 5s
       retries: 5
 
-  attendance:
-    build:
-      context: .
-      dockerfile: attendance/Dockerfile
-    restart: unless-stopped
-    environment:
-      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
-      - DATABASE_URL=${ATTENDANCE_DATABASE_URL:-postgresql://attendance:attendance@attendance_db:5432/kosta_attendance}
-      - MEDIA_PATH=${MEDIA_PATH:-/app/media}
-      - HIKVISION_DEVICE_IP=${HIKVISION_DEVICE_IP:-}
-      - HIKVISION_DEVICE_IPS=${HIKVISION_DEVICE_IPS:-}
-      - HIKVISION_DEVICE_PORT=${HIKVISION_DEVICE_PORT:-80}
-      - HIKVISION_DEVICE_USER=${HIKVISION_DEVICE_USER:-admin}
-      - HIKVISION_DEVICE_PASSWORD=${HIKVISION_DEVICE_PASSWORD:-}
-      - HIKVISION_REQUEST_TIMEOUT=${HIKVISION_REQUEST_TIMEOUT:-60}
-      - ATTENDANCE_INGEST_ENABLED=${ATTENDANCE_INGEST_ENABLED:-true}
-      - ATTENDANCE_INGEST_INTERVAL_SEC=${ATTENDANCE_INGEST_INTERVAL_SEC:-300}
-      - ATTENDANCE_INGEST_LOOKBACK_MINUTES=${ATTENDANCE_INGEST_LOOKBACK_MINUTES:-180}
-      - ATTENDANCE_INGEST_MAX_RECORDS_PER_DEVICE=${ATTENDANCE_INGEST_MAX_RECORDS_PER_DEVICE:-10000}
-      - ATTENDANCE_BACKFILL_FROM=${ATTENDANCE_BACKFILL_FROM:-}
-      - ATTENDANCE_BACKFILL_TO=${ATTENDANCE_BACKFILL_TO:-}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-    volumes:
-      - media_storage:/app/media
-    healthcheck:
-      test: [ "CMD-SHELL", "curl -sf --max-time 8 http://localhost:1239/health || exit 1" ]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 40s
-    depends_on:
-      attendance_db:
-        condition: service_healthy
-      redis:
-        condition: service_started
-
   attendance_db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -620,41 +534,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-
-  todos:
-    build:
-      context: .
-      dockerfile: todos/Dockerfile
-    restart: unless-stopped
-    environment:
-      - DATABASE_URL=${TODOS_DATABASE_URL:-postgresql://todos:todos@todos_db:5432/kosta_todos}
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - MEDIA_PATH=${MEDIA_PATH:-/app/media}
-      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-15}
-      - NOTIFICATION_PUSH_URL=${NOTIFICATION_PUSH_URL:-http://gateway:1234/api/v1/notifications/system}
-      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
-      - OUTLOOK_TOKEN_FERNET_KEY=${OUTLOOK_TOKEN_FERNET_KEY:-}
-      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID:-}
-      - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID:-}
-      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET:-}
-      - MICROSOFT_REDIRECT_URI=${MICROSOFT_REDIRECT_URI:-}
-      - CALENDAR_CONNECTED_REDIRECT_URL=${CALENDAR_CONNECTED_REDIRECT_URL:-}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-    healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1240/health\", timeout=3)"' ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    volumes:
-      - media_storage:/app/media
-    depends_on:
-      todos_db:
-        condition: service_healthy
-      auth:
-        condition: service_healthy
-      redis:
-        condition: service_started
 
   todos_db:
     image: postgres:16-alpine
@@ -852,54 +731,6 @@ services:
       timeout: 5s
       retries: 5
 
-  vacation:
-    build:
-      context: .
-      dockerfile: vacation/Dockerfile
-    restart: unless-stopped
-    environment:
-      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
-      - VACATION_USE_EXPLICIT_DATABASE_URL=${VACATION_USE_EXPLICIT_DATABASE_URL:-false}
-      - VACATION_DB_USER=${VACATION_DB_USER:-vacation}
-      - VACATION_DB_PASSWORD=${VACATION_DB_PASSWORD:-vacation}
-      - VACATION_DB_NAME=${VACATION_DB_NAME:-kosta_vacation}
-      - VACATION_DB_HOST=${VACATION_DB_HOST:-vacation_db}
-      - VACATION_DB_PORT=${VACATION_DB_PORT:-5432}
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - GATEWAY_BASE_URL=${GATEWAY_BASE_URL:-http://localhost:1234}
-      - FRONTEND_URL=${FRONTEND_URL:-}
-      - MEDIA_PATH=${MEDIA_PATH:-/app/media}
-      - VACATION_SMTP_HOST=${VACATION_SMTP_HOST:-${EXPENSE_SMTP_HOST:-}}
-      - VACATION_SMTP_PORT=${VACATION_SMTP_PORT:-${EXPENSE_SMTP_PORT:-587}}
-      - VACATION_SMTP_USER=${VACATION_SMTP_USER:-${EXPENSE_SMTP_USER:-}}
-      - VACATION_SMTP_PASSWORD=${VACATION_SMTP_PASSWORD:-${EXPENSE_SMTP_PASSWORD:-}}
-      - VACATION_SMTP_USE_TLS=${VACATION_SMTP_USE_TLS:-true}
-      - VACATION_MAIL_FROM=${VACATION_MAIL_FROM:-${EXPENSE_MAIL_FROM:-}}
-      - VACATION_MAIL_BCC=${VACATION_MAIL_BCC:-}
-      - VACATION_EMAIL_ACTION_SECRET=${VACATION_EMAIL_ACTION_SECRET:-}
-      - VACATION_EMAIL_ACTION_TTL_SECONDS=${VACATION_EMAIL_ACTION_TTL_SECONDS:-1209600}
-      - VACATION_EMAIL_ACTION_CONFIRM_STEP=${VACATION_EMAIL_ACTION_CONFIRM_STEP:-true}
-      - VACATION_ANNUAL_ENTITLED_DAYS=${VACATION_ANNUAL_ENTITLED_DAYS:-21}
-      - VACATION_MIN_CONTINUOUS_DAYS=${VACATION_MIN_CONTINUOUS_DAYS:-14}
-      - VACATION_MANAGING_PARTNER_EMAIL=${VACATION_MANAGING_PARTNER_EMAIL:-aakhmadjonov@kostalegal.com}
-      - VACATION_MANAGING_PARTNER_NAME=${VACATION_MANAGING_PARTNER_NAME:-Azizbek Akhmadjonov}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-    volumes:
-      - media_storage:/app/media
-    healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1244/health\", timeout=5)"' ]
-      interval: 15s
-      timeout: 8s
-      retries: 5
-      start_period: 120s
-    depends_on:
-      vacation_db:
-        condition: service_healthy
-      auth:
-        condition: service_started
-      redis:
-        condition: service_started
-
   vacation_db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -923,7 +754,7 @@ services:
     restart: unless-stopped
     environment:
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - NOTIFICATIONS_SERVICE_URL=${NOTIFICATIONS_SERVICE_URL:-http://notifications:1237}
+      - NOTIFICATIONS_SERVICE_URL=http://office:1237
       - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
       - FILE_GUARD_AGENT_TOKEN=${FILE_GUARD_AGENT_TOKEN:-}
       - FILE_GUARD_NOTIFY_EMAILS=${FILE_GUARD_NOTIFY_EMAILS:-aakhmadjonov@kostalegal.com,zumerov@kostalegal.com}
@@ -941,7 +772,7 @@ services:
     depends_on:
       auth:
         condition: service_healthy
-      notifications:
+      office:
         condition: service_started
       redis:
         condition: service_started

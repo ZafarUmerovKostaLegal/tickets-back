@@ -27,7 +27,7 @@ jobs:
           pip install ruff || true
 
       - name: Ruff (if available)
-        run: ruff check gateway auth time_tracking call_schedule expenses backend_common tests --exit-zero || true
+        run: ruff check gateway auth time_tracking office expenses backend_common tests --exit-zero || true
 
       - name: Pytest unit + coverage
         run: pytest tests/unit -q --tb=short --cov

@@ -1,6 +1,6 @@
 import time
 
-from infrastructure.oauth_state import decode_oauth_state_bound, email_binding, encode_oauth_state
+from office.todos.infrastructure.oauth_state import decode_oauth_state_bound, email_binding, encode_oauth_state
 
 SECRET = "s" * 32
 

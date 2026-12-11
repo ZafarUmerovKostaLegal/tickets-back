@@ -15,16 +15,9 @@ _SCAN_DIRS = (
     "gateway",
     "auth",
     "time_tracking",
-    "tickets",
     "expenses",
     "correspondence",
-    "notifications",
-    "inventory",
-    "attendance",
-    "vacation",
-    "todos",
-    "contacts",
-    "call_schedule",
+    "office",
 )
 _SKIP_PARTS = ("/tests/", "\\tests\\", "/.venv/", "\\__pycache__\\")
 _PATTERNS = (

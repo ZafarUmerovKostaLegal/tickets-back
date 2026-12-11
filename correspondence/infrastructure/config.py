@@ -42,7 +42,7 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("NOTIFICATION_PUSH_URL"),
     )
     notifications_service_url: str = Field(
-        default="http://notifications:1237",
+        default="http://office:1237",
         validation_alias=AliasChoices("NOTIFICATIONS_SERVICE_URL"),
     )
     ws_internal_secret: str = Field(

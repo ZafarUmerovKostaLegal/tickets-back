@@ -10,8 +10,8 @@ os.environ["DATABASE_URL"] = os.environ.get(
     "TODOS_DATABASE_URL", "postgresql+asyncpg://postgres:postgres@localhost:5432/test"
 )
 try:
-    importlib.import_module("infrastructure.config").get_settings.cache_clear()
-    importlib.import_module("infrastructure.database")
+    importlib.import_module("office.todos.infrastructure.config").get_settings.cache_clear()
+    importlib.import_module("office.todos.infrastructure.database")
 finally:
     if _previous is None:
         os.environ.pop("DATABASE_URL", None)

@@ -79,7 +79,7 @@ async def auth_client():
 async def tickets_client():
 
     _ensure_service_in_path("tickets")
-    from presentation.api import app
+    from office.tickets.presentation.api import app
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
@@ -89,7 +89,7 @@ async def tickets_client():
 async def notifications_client():
 
     _ensure_service_in_path("notifications")
-    from presentation.api import app
+    from office.notifications.presentation.api import app
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
@@ -99,7 +99,7 @@ async def notifications_client():
 async def inventory_client():
 
     _ensure_service_in_path("inventory")
-    from presentation.api import app
+    from office.inventory.presentation.api import app
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
@@ -109,7 +109,7 @@ async def inventory_client():
 async def attendance_client():
 
     _ensure_service_in_path("attendance")
-    from presentation.api import app
+    from office.attendance.presentation.api import app
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
@@ -129,15 +129,19 @@ async def time_tracking_client():
 async def todos_client():
 
     _ensure_service_in_path("todos")
-    from presentation.api import app
+    from office.todos.presentation.api import app
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
 
 
 def _service_client(service: str):
+    import importlib
+
+    from support.service_path import package_prefix
+
     _ensure_service_in_path(service)
-    from presentation.api import app
+    app = importlib.import_module(f"{package_prefix(service)}presentation.api").app
 
     return ASGITransport(app=app)
 

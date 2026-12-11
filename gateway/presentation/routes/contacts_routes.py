@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/v1/contacts", tags=["contacts"])
 _CONTACTS_503_HINT = (
     "Gateway не достучался до микросервиса contacts. Проверьте: "
     "1) контейнер contacts запущен; "
-    "2) CONTACTS_SERVICE_URL=http://contacts:1248; "
+    "2) CONTACTS_SERVICE_URL=http://office:1248; "
     "3) GET /health/contacts"
 )
 

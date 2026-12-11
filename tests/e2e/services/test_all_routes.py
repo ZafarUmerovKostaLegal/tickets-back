@@ -8,7 +8,9 @@ from httpx import ASGITransport, AsyncClient
 from e2e.support.bodies import request_body
 from e2e.support.respx_helpers import upstream_mocks
 from e2e.support.route_discovery import RouteSpec, collect_routes, fill_path_params
-from support.service_path import ensure_service_in_path
+import importlib
+
+from support.service_path import ensure_service_in_path, package_prefix
 
 
 SERVICE_APPS = (
@@ -44,7 +46,7 @@ def _all_service_specs() -> tuple[RouteSpec, ...]:
                     from presentation.api import app
                     specs.extend(collect_routes(app, service=name))
             else:
-                from presentation.api import app
+                app = importlib.import_module(f"{package_prefix(name)}presentation.api").app
                 specs.extend(collect_routes(app, service=name))
         except Exception:
             continue
@@ -57,7 +59,7 @@ def _service_transport(service: str) -> ASGITransport:
         from unittest.mock import patch
 
         patch("infrastructure.config.validate_production_secrets", lambda x: None).start()
-    from presentation.api import app
+    app = importlib.import_module(f"{package_prefix(service)}presentation.api").app
 
     return ASGITransport(app=app)
 

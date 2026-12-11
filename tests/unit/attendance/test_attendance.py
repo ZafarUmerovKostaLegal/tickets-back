@@ -18,7 +18,7 @@ async def test_attendance_hikvision_no_config(attendance_client):
 
 def test_hikvision_host_override_is_limited_to_configured_hosts():
 
-    from infrastructure.hikvision_hosts import resolve_hikvision_hosts
+    from office.attendance.infrastructure.hikvision_hosts import resolve_hikvision_hosts
 
     settings = type(
         "SettingsStub",

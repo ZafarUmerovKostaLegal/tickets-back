@@ -27,12 +27,18 @@ services:
       users_db:
         condition: service_healthy
 
-  tickets:
+  office:
     extends:
       file: docker-compose.yml
-      service: tickets
+      service: office
+    environment:
+      OFFICE_MODULES: tickets,contacts
+      # A fresh e2e stack starts with empty databases.
+      OFFICE_ALLOW_EMPTY_DB: all
     depends_on: !override
       tickets_db:
+        condition: service_healthy
+      auth:
         condition: service_healthy
 
   correspondence:
@@ -44,14 +50,6 @@ services:
         condition: service_healthy
       auth:
         condition: service_started
-
-  contacts:
-    extends:
-      file: docker-compose.yml
-      service: contacts
-    depends_on: !override
-      auth:
-        condition: service_healthy
 
   gateway:
     extends:
@@ -68,11 +66,9 @@ services:
         condition: service_healthy
       auth:
         condition: service_healthy
-      tickets:
+      office:
         condition: service_started
       correspondence:
-        condition: service_started
-      contacts:
         condition: service_started
 
 volumes:
@@ -80,3 +76,5 @@ volumes:
   users_db_data:
   tickets_db_data:
   correspondence_db_data:
+  contacts_data:
+  hr_data:

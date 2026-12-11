@@ -1,4 +1,4 @@
-from application.leave_pdf_copy import employee_role_genitive
+from office.vacation.application.leave_pdf_copy import employee_role_genitive
 
 
 def test_employee_role_starts_with_uppercase_for_known_role():

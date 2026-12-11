@@ -40,7 +40,7 @@ async def health_contacts():
             status_code=503,
             content={
                 "detail": "CONTACTS_SERVICE_URL not configured",
-                "hint": "Задайте CONTACTS_SERVICE_URL, например http://contacts:1248",
+                "hint": "Задайте CONTACTS_SERVICE_URL, например http://office:1248",
             },
         )
     try:
@@ -164,7 +164,7 @@ async def health_todos():
             status_code=503,
             content={
                 "detail": "TODOS_SERVICE_URL not configured",
-                "hint": "Задайте TODOS_SERVICE_URL, например http://todos:1240",
+                "hint": "Задайте TODOS_SERVICE_URL, например http://office:1240",
             },
         )
     try:
@@ -180,7 +180,7 @@ async def health_todos():
                 "upstream_message": str(e)[:500],
                 "hint": (
                     "Внутри контейнера gateway адрес localhost — это не todos. "
-                    "Используйте имя сервиса Docker: TODOS_SERVICE_URL=http://todos:1240"
+                    "Используйте имя сервиса Docker: TODOS_SERVICE_URL=http://office:1240"
                 ),
             },
         )
@@ -210,7 +210,7 @@ async def health_call_schedule():
             status_code=503,
             content={
                 "detail": "CALL_SCHEDULE_SERVICE_URL not configured",
-                "hint": "Задайте CALL_SCHEDULE_SERVICE_URL, например http://call_schedule:1245",
+                "hint": "Задайте CALL_SCHEDULE_SERVICE_URL, например http://office:1245",
             },
         )
     try:
@@ -313,7 +313,7 @@ async def health_hr():
             status_code=503,
             content={
                 "detail": "HR_SERVICE_URL not configured",
-                "hint": "Задайте HR_SERVICE_URL, например http://hr:1250",
+                "hint": "Задайте HR_SERVICE_URL, например http://office:1250",
             },
         )
     try:

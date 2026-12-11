@@ -1,7 +1,7 @@
 from cryptography.fernet import Fernet
 
-from infrastructure.config import get_settings
-from infrastructure.token_crypto import (
+from office.todos.infrastructure.config import get_settings
+from office.todos.infrastructure.token_crypto import (
     decrypt_token,
     encrypt_token,
     encryption_enabled,

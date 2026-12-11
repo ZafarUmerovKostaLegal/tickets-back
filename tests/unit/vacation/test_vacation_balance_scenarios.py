@@ -9,7 +9,7 @@ from support.service_path import ensure_service_in_path
 
 def _fresh(entitled: int = 28, *, flex_used: int = 0, continuous: bool = False) -> object:
     ensure_service_in_path("vacation")
-    from application.vacation_balance import VacationBalance
+    from office.vacation.application.vacation_balance import VacationBalance
 
     flex_max = 7
     used = flex_used if not continuous else max(14, flex_used)
@@ -30,7 +30,7 @@ def _fresh(entitled: int = 28, *, flex_used: int = 0, continuous: bool = False) 
 
 def test_short_parts_within_seven_ok():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import (
+    from office.vacation.application.vacation_balance import (
         simulate_balance_after_consume,
         validate_annual_vacation_request,
     )
@@ -57,7 +57,7 @@ def test_short_parts_within_seven_ok():
 
 def test_after_seven_flexible_short_rejected_suggests_14_or_dayoff():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import validate_annual_vacation_request
+    from office.vacation.application.vacation_balance import validate_annual_vacation_request
 
     bal = _fresh(flex_used=7)
     with pytest.raises(ValueError, match="14.*Day Off|Day Off"):
@@ -71,7 +71,7 @@ def test_after_seven_flexible_short_rejected_suggests_14_or_dayoff():
 
 def test_fourteen_days_ok_after_flexible_exhausted():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import (
+    from office.vacation.application.vacation_balance import (
         count_calendar_days_inclusive,
         simulate_balance_after_consume,
         validate_annual_vacation_request,
@@ -92,7 +92,7 @@ def test_fourteen_days_ok_after_flexible_exhausted():
 
 def test_three_weeks_is_paid_annual_not_unpaid_when_within_entitlement():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import (
+    from office.vacation.application.vacation_balance import (
         count_calendar_days_inclusive,
         simulate_balance_after_consume,
         validate_annual_vacation_request,
@@ -118,7 +118,7 @@ def test_three_weeks_is_paid_annual_not_unpaid_when_within_entitlement():
 
 def test_three_weeks_rejected_when_only_14_remaining_not_converted_to_unpaid():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import (
+    from office.vacation.application.vacation_balance import (
         VacationBalance,
         count_calendar_days_inclusive,
         validate_annual_vacation_request,
@@ -152,7 +152,7 @@ def test_three_weeks_rejected_when_only_14_remaining_not_converted_to_unpaid():
 
 def test_after_14_used_short_parts_ok_up_to_remaining():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import (
+    from office.vacation.application.vacation_balance import (
         VacationBalance,
         simulate_balance_after_consume,
         validate_annual_vacation_request,
@@ -186,7 +186,7 @@ def test_after_14_used_short_parts_ok_up_to_remaining():
 
 def test_pending_reserves_flexible_pool():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import VacationBalance, validate_annual_vacation_request
+    from office.vacation.application.vacation_balance import VacationBalance, validate_annual_vacation_request
 
     bal = VacationBalance(
         year=2026,
@@ -218,7 +218,7 @@ def test_pending_reserves_flexible_pool():
 
 def test_year_split_counts_each_year_against_own_balance():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import (
+    from office.vacation.application.vacation_balance import (
         VacationBalance,
         days_of_period_in_year,
         validate_annual_vacation_request,

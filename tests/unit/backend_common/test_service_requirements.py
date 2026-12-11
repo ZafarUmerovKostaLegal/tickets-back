@@ -37,4 +37,6 @@ def test_shared_modules_have_their_packages(service):
 
 
 def test_every_service_is_checked():
-    assert len(SERVICES) >= 18
+    # 18 before tickets, notifications, inventory, attendance, todos, vacation, call_schedule, contacts, hr became office.
+    assert len(SERVICES) >= 10
+    assert "office" in SERVICES

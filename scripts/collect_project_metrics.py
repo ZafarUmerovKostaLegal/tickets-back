@@ -12,18 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SERVICES = (
     "gateway",
     "auth",
-    "tickets",
+    "office",
     "time_tracking",
-    "attendance",
-    "inventory",
-    "notifications",
-    "todos",
     "expenses",
     "correspondence",
-    "vacation",
-    "call_schedule",
     "chat",
-    "contacts",
     "backend_common",
 )
 

@@ -39,7 +39,7 @@ async def proxy_call_schedule(
             status_code=503,
             content={
                 "detail": "CALL_SCHEDULE_SERVICE_URL not configured",
-                "hint": "Задайте CALL_SCHEDULE_SERVICE_URL, например http://call_schedule:1245",
+                "hint": "Задайте CALL_SCHEDULE_SERVICE_URL, например http://office:1245",
             },
         )
     url = f"{base}/api/v1/call-schedule/{path}" if path else f"{base}/api/v1/call-schedule"

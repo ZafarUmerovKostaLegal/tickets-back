@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from application.use_cases import CreateNotificationUseCase, GetHealthUseCase
+from office.notifications.application.use_cases import CreateNotificationUseCase, GetHealthUseCase
 
 
 @pytest.mark.unit

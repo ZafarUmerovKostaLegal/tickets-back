@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from presentation.routes.notifications_rest import _can_read
+from office.notifications.presentation.routes.notifications_rest import _can_read
 
 
 def test_recipient_reads_own_notification():

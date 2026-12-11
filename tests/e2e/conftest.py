@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import pytest
 
+import importlib
+
 from support.service_path import ensure_service_in_path as _ensure_service_in_path
+from support.service_path import package_prefix
 from e2e.support.route_discovery import RouteSpec, collect_routes
 
 
@@ -16,7 +19,7 @@ def gateway_route_specs() -> list[RouteSpec]:
 
 def _load_service_routes(service: str) -> list[RouteSpec]:
     _ensure_service_in_path(service)
-    from presentation.api import app
+    app = importlib.import_module(f"{package_prefix(service)}presentation.api").app
 
     return collect_routes(app, service=service)
 

@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from presentation.routes.ws_tickets import _comment_owner_denied
+from office.tickets.presentation.routes.ws_tickets import _comment_owner_denied
 
 
 class _Repo:

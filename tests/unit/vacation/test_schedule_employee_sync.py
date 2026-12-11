@@ -2,10 +2,10 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from application.schedule_employee_sync import sync_schedule_employees_for_year
-from infrastructure.models import ScheduleEmployee
-from infrastructure.orm_base import Base
-from presentation.routes.schedule import EmployeePatchBody
+from office.vacation.application.schedule_employee_sync import sync_schedule_employees_for_year
+from office.vacation.infrastructure.models import ScheduleEmployee
+from office.vacation.infrastructure.orm_base import Base
+from office.vacation.presentation.routes.schedule import EmployeePatchBody
 
 
 @pytest.fixture

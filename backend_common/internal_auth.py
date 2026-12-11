@@ -34,7 +34,7 @@ _HEADER_LOWER = HEADER.lower().encode("latin-1")
 _INTERNAL_SERVICES = (
     "AUTH", "GATEWAY", "TICKETS", "NOTIFICATIONS", "INVENTORY", "TODOS", "TIME_TRACKING", "EXPENSES", "ATTENDANCE",
     "VACATION", "CALL_SCHEDULE", "CONTACTS", "CORRESPONDENCE", "HR", "LEGAL_HUB", "FILE_MANAGER", "KOSTA_DAILY",
-    "FILE_GUARD",
+    "FILE_GUARD", "OFFICE",
 )
 # Docker service names, used when a URL comes from code defaults instead of the environment.
 _DEFAULT_HOSTS = frozenset(name.lower() for name in _INTERNAL_SERVICES)

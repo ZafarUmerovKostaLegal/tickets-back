@@ -6,7 +6,7 @@ from support.service_path import ensure_service_in_path
 
 def test_personnel_upload_rules():
     ensure_service_in_path("hr")
-    from infrastructure.personnel_files import normalize_slot, validate_upload
+    from office.hr.infrastructure.personnel_files import normalize_slot, validate_upload
 
     assert normalize_slot("Contract") == "contract"
     assert normalize_slot("orders") == "orders"
@@ -21,7 +21,7 @@ def test_personnel_upload_rules():
 
 def test_personnel_storage_stays_inside_media(tmp_path: Path):
     ensure_service_in_path("hr")
-    from infrastructure.personnel_files import personnel_disk_path, personnel_storage_key, save_personnel_bytes
+    from office.hr.infrastructure.personnel_files import personnel_disk_path, personnel_storage_key, save_personnel_bytes
 
     key = personnel_storage_key(12, "abc123def456", "scan.jpg")
     save_personnel_bytes(tmp_path, key, b"jpeg")

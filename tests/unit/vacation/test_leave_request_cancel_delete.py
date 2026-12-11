@@ -4,8 +4,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from application.kind_legend import KIND_BY_KEY
-from application.leave_request_service import (
+from office.vacation.application.kind_legend import KIND_BY_KEY
+from office.vacation.application.leave_request_service import (
     CANCEL_AFTER_APPROVE_REASON,
     WITHDRAW_REASON,
     apply_final_decision,
@@ -13,7 +13,7 @@ from application.leave_request_service import (
     cancel_leave_request,
     delete_leave_request,
 )
-from infrastructure.models import (
+from office.vacation.infrastructure.models import (
     LEAVE_STATUS_APPROVED,
     LEAVE_STATUS_CANCELLED,
     LEAVE_STATUS_DECLINED,
@@ -21,7 +21,7 @@ from infrastructure.models import (
     AbsenceDay,
     LeaveRequest,
 )
-from infrastructure.orm_base import Base
+from office.vacation.infrastructure.orm_base import Base
 
 EMPLOYEE_ID = 42
 PARTNER_ID = 7

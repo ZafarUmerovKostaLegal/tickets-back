@@ -6,11 +6,11 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-import presentation.routes.leave_requests as routes
-from infrastructure.auth_lookup import AuthUser
-from infrastructure.database import get_session
-from infrastructure.models import AbsenceDay, ScheduleEmployee
-from infrastructure.orm_base import Base
+import office.vacation.presentation.routes.leave_requests as routes
+from office.vacation.infrastructure.auth_lookup import AuthUser
+from office.vacation.infrastructure.database import get_session
+from office.vacation.infrastructure.models import AbsenceDay, ScheduleEmployee
+from office.vacation.infrastructure.orm_base import Base
 
 OFFICE = AuthUser(id=5, email="om@kostalegal.com", display_name="Office Manager", picture=None, role="Офис-менеджер", position=None, is_archived=False)
 LAWYER = AuthUser(id=11, email="anna@kostalegal.com", display_name="Anna", picture=None, role="Сотрудник", position="Associate", is_archived=False)
@@ -105,8 +105,8 @@ def test_schedule_manager_files_a_request_for_staff_without_an_account(api):
 
 def test_approved_request_lands_in_the_staff_member_schedule_row(api):
     call, factory, loop = api
-    from application.leave_request_service import apply_final_decision, apply_partner_decision
-    from infrastructure.models import LeaveRequest
+    from office.vacation.application.leave_request_service import apply_final_decision, apply_partner_decision
+    from office.vacation.infrastructure.models import LeaveRequest
     from sqlalchemy import select
 
     req_id = call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=DRIVER)).json()["id"]

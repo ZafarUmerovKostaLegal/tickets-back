@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/v1/todos", tags=["todos"])
 _TODOS_503_HINT = (
     "Gateway не достучался до микросервиса todos. Проверьте: "
     "1) контейнер todos запущен в одном стеке/сети с gateway; "
-    "2) у gateway переменная TODOS_SERVICE_URL=http://todos:1240 (внутри Docker нельзя localhost/127.0.0.1 — это сам gateway); "
+    "2) у gateway переменная TODOS_SERVICE_URL=http://office:1240 (внутри Docker нельзя localhost/127.0.0.1 — это сам gateway); "
     "3) логи контейнера todos (БД, старт приложения). "
     "Диагностика: GET {gateway}/health/todos"
 )
@@ -99,7 +99,7 @@ async def todos_calendar_connect(request: Request):
             status_code=503,
             content={
                 "detail": "TODOS_SERVICE_URL not configured",
-                "hint": "Задайте TODOS_SERVICE_URL для gateway, например http://todos:1240",
+                "hint": "Задайте TODOS_SERVICE_URL для gateway, например http://office:1240",
             },
         )
     url = f"{base}/api/v1/todos/calendar/connect"
@@ -197,7 +197,7 @@ async def todos_calendar_status(request: Request):
             status_code=503,
             content={
                 "detail": "TODOS_SERVICE_URL not configured",
-                "hint": "Задайте TODOS_SERVICE_URL для gateway, например http://todos:1240",
+                "hint": "Задайте TODOS_SERVICE_URL для gateway, например http://office:1240",
                 "connected": False,
             },
         )
@@ -279,7 +279,7 @@ async def proxy_todos(request: Request, path: str):
             status_code=503,
             content={
                 "detail": "TODOS_SERVICE_URL not configured",
-                "hint": "Задайте TODOS_SERVICE_URL для gateway, например http://todos:1240",
+                "hint": "Задайте TODOS_SERVICE_URL для gateway, например http://office:1240",
             },
         )
     url = f"{base}/api/v1/todos/{path}" if path else f"{base}/api/v1/todos"

@@ -15,9 +15,8 @@ ensure_service_in_path("call_schedule")
 def _purge_call_schedule_modules() -> None:
     for name in list(sys.modules):
         if (
-            name in {"infrastructure", "presentation", "main"}
-            or name.startswith("infrastructure.")
-            or name.startswith("presentation.")
+            name == "office.call_schedule"
+            or name.startswith("office.call_schedule.")
         ):
             del sys.modules[name]
 
@@ -31,14 +30,14 @@ def day_files_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     _purge_call_schedule_modules()
 
-    from infrastructure.config import get_settings
+    from office.call_schedule.infrastructure.config import get_settings
 
     get_settings.cache_clear()
 
     import asyncio
 
-    from infrastructure.database import Base, engine, async_session_factory, get_session
-    import infrastructure.models  # noqa: F401
+    from office.call_schedule.infrastructure.database import Base, engine, async_session_factory, get_session
+    import office.call_schedule.infrastructure.models  # noqa: F401
 
     async def _prepare() -> None:
         async with engine.begin() as conn:
@@ -46,8 +45,8 @@ def day_files_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     asyncio.run(_prepare())
 
-    from presentation.api import app
-    from presentation import deps
+    from office.call_schedule.presentation.api import app
+    from office.call_schedule.presentation import deps
 
     users = {
         1: {"id": 1, "role": "Сотрудник", "email": "a@test"},

@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from application.use_cases import CreateCategoryUseCase, GetHealthUseCase
+from office.inventory.application.use_cases import CreateCategoryUseCase, GetHealthUseCase
 
 
 @pytest.mark.unit

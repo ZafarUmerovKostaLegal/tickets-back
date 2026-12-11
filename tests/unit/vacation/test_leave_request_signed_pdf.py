@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-import application.leave_request_service as service
-from application.kind_legend import KIND_BY_KEY
-from infrastructure.models import LEAVE_STATUS_APPROVED, LeaveRequest
-from infrastructure.orm_base import Base
+import office.vacation.application.leave_request_service as service
+from office.vacation.application.kind_legend import KIND_BY_KEY
+from office.vacation.infrastructure.models import LEAVE_STATUS_APPROVED, LeaveRequest
+from office.vacation.infrastructure.orm_base import Base
 
 SIGNED = b"%PDF-1.7\n% signed scan\n%%EOF"
 

@@ -1,5 +1,5 @@
 
 services:
-  todos:
+  office:
     ports:
       - "1240:1240"

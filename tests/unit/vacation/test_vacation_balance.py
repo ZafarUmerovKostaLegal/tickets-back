@@ -18,7 +18,7 @@ def _bal(
     flex_max: int = 7,
 ) -> object:
     ensure_service_in_path("vacation")
-    from application.vacation_balance import VacationBalance
+    from office.vacation.application.vacation_balance import VacationBalance
 
     rem = remaining if remaining is not None else max(0, entitled - used - pending)
     flex_rem = flex_max if continuous else max(0, flex_max - flex_used)
@@ -39,7 +39,7 @@ def _bal(
 
 def test_count_and_split_days_by_year():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import (
+    from office.vacation.application.vacation_balance import (
         count_calendar_days_inclusive,
         days_of_period_in_year,
     )
@@ -52,7 +52,7 @@ def test_count_and_split_days_by_year():
 
 def test_validate_allows_short_within_flexible_7():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import validate_annual_vacation_request
+    from office.vacation.application.vacation_balance import validate_annual_vacation_request
 
     bal = _bal()
     validate_annual_vacation_request(
@@ -65,7 +65,7 @@ def test_validate_allows_short_within_flexible_7():
 
 def test_validate_rejects_short_when_flexible_exhausted():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import validate_annual_vacation_request
+    from office.vacation.application.vacation_balance import validate_annual_vacation_request
 
     bal = _bal(used=7, flex_used=7, remaining=21)
     with pytest.raises(ValueError, match="Day Off"):
@@ -79,7 +79,7 @@ def test_validate_rejects_short_when_flexible_exhausted():
 
 def test_validate_allows_14_when_flexible_exhausted():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import validate_annual_vacation_request
+    from office.vacation.application.vacation_balance import validate_annual_vacation_request
 
     bal = _bal(used=7, flex_used=7, remaining=21)
     validate_annual_vacation_request(
@@ -92,7 +92,7 @@ def test_validate_allows_14_when_flexible_exhausted():
 
 def test_validate_allows_14_when_continuous_not_yet_used():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import validate_annual_vacation_request
+    from office.vacation.application.vacation_balance import validate_annual_vacation_request
 
     bal = _bal()
     validate_annual_vacation_request(
@@ -105,7 +105,7 @@ def test_validate_allows_14_when_continuous_not_yet_used():
 
 def test_validate_allows_short_after_continuous_14():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import validate_annual_vacation_request
+    from office.vacation.application.vacation_balance import validate_annual_vacation_request
 
     bal = _bal(used=14, remaining=14, continuous=True)
     validate_annual_vacation_request(
@@ -118,7 +118,7 @@ def test_validate_allows_short_after_continuous_14():
 
 def test_validate_rejects_over_remaining():
     ensure_service_in_path("vacation")
-    from application.vacation_balance import validate_annual_vacation_request
+    from office.vacation.application.vacation_balance import validate_annual_vacation_request
 
     bal = _bal(used=25, remaining=3, continuous=True)
     with pytest.raises(ValueError, match="Недостаточно дней"):

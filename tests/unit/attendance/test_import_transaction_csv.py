@@ -1,4 +1,4 @@
-from application.import_transaction_csv import build_csv_name_map, parse_transaction_csv_rows
+from office.attendance.application.import_transaction_csv import build_csv_name_map, parse_transaction_csv_rows
 
 
 def test_build_csv_name_map_prefers_short_names_and_overrides():

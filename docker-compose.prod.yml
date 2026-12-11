@@ -25,9 +25,9 @@ services:
       - RATE_LIMIT_DEFAULT=${RATE_LIMIT_DEFAULT:-600/minute}
       - RATE_LIMIT_AUTH=${RATE_LIMIT_AUTH:-60/minute}
       - RATE_LIMIT_REPORTS=${RATE_LIMIT_REPORTS:-300/minute}
-      - CONTACTS_SERVICE_URL=${CONTACTS_SERVICE_URL:-http://contacts:1248}
+      - CONTACTS_SERVICE_URL=http://office:1248
       - CORRESPONDENCE_SERVICE_URL=${CORRESPONDENCE_SERVICE_URL:-http://correspondence:1249}
-      - HR_SERVICE_URL=${HR_SERVICE_URL:-http://hr:1250}
+      - HR_SERVICE_URL=http://office:1250
       - FILE_GUARD_SERVICE_URL=${FILE_GUARD_SERVICE_URL:-http://file_guard:1253}
       - EXPENSES_SERVICE_URL=${EXPENSES_SERVICE_URL:-http://expenses:1242}
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
@@ -41,23 +41,6 @@ services:
       - FRONTEND_URL=${FRONTEND_URL:-https://tickets.kostalegal.com}
       - AUTH_REDIRECT_URI=${AUTH_REDIRECT_URI:-https://ticketsback.kostalegal.com/api/v1/auth/azure/callback}
       - AUTH_SESSION_COOKIE_SECURE=${AUTH_SESSION_COOKIE_SECURE:-true}
-
-  contacts:
-    restart: unless-stopped
-    environment:
-      - DATABASE_URL=${CONTACTS_DATABASE_URL:-sqlite+aiosqlite:///./data/contacts.db}
-    volumes:
-      - contacts_data:/app/data
-
-  hr:
-    restart: unless-stopped
-    environment:
-      - DATABASE_URL=${HR_DATABASE_URL:-sqlite+aiosqlite:///./data/hr.db}
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
-      - MEDIA_PATH=/app/data/media
-    volumes:
-      - hr_data:/app/data
 
   correspondence:
     restart: unless-stopped
@@ -75,23 +58,9 @@ services:
     environment:
       - FRONTEND_URL=${FRONTEND_URL:-https://tickets.kostalegal.com}
 
-  vacation:
+  office:
     restart: unless-stopped
     environment:
-      - GATEWAY_BASE_URL=${GATEWAY_BASE_URL:-https://ticketsback.kostalegal.com}
-      - FRONTEND_URL=${FRONTEND_URL:-https://tickets.kostalegal.com}
-      - VACATION_EMAIL_ACTION_SECRET=${VACATION_EMAIL_ACTION_SECRET:-}
-
-  call_schedule:
-    restart: unless-stopped
-    environment:
-      - DATABASE_URL=${CALL_SCHEDULE_DATABASE_URL:-postgresql://call_schedule:call_schedule@call_schedule_db:5432/kosta_call_schedule}
-      - MEDIA_PATH=${MEDIA_PATH:-/app/media}
-      - MAX_UPLOAD_MB=${CALL_SCHEDULE_MAX_UPLOAD_MB:-50}
-      - CALL_SCHEDULE_MAILBOX=${CALL_SCHEDULE_MAILBOX:-info@kostalegal.com}
-      - AZURE_TENANT_ID=${AZURE_TENANT_ID:-}
-      - AZURE_CLIENT_ID=${AZURE_CLIENT_ID:-}
-      - AZURE_CLIENT_SECRET=${AZURE_CLIENT_SECRET:-}
-      - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID:-}
-      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID:-}
-      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET:-}
+      - VACATION__GATEWAY_BASE_URL=${GATEWAY_BASE_URL:-https://ticketsback.kostalegal.com}
+      - VACATION__FRONTEND_URL=${FRONTEND_URL:-https://tickets.kostalegal.com}
+      - VACATION__VACATION_EMAIL_ACTION_SECRET=${VACATION_EMAIL_ACTION_SECRET:-}

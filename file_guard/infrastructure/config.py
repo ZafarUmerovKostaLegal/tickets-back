@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./data/file_guard.db"
     files_dir: str = Field(default="./data/files", validation_alias="FILE_GUARD_FILES_DIR")
     auth_service_url: str = "http://auth:1236"
-    notifications_service_url: str = "http://notifications:1237"
+    notifications_service_url: str = "http://office:1237"
     ws_internal_secret: str = ""
     agent_token: str = Field(default="", validation_alias="FILE_GUARD_AGENT_TOKEN")
     notify_emails: str = Field(
@@ -28,7 +28,7 @@ class Settings(BaseSettings):
         if v is None or (isinstance(v, str) and not v.strip()):
             defaults = {
                 "auth_service_url": "http://auth:1236",
-                "notifications_service_url": "http://notifications:1237",
+                "notifications_service_url": "http://office:1237",
             }
             return defaults.get(info.field_name or "", v)
         return v

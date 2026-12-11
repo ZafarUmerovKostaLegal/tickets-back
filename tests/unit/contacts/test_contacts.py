@@ -5,7 +5,7 @@ import pytest
 
 @pytest.mark.unit
 def test_unwrap_user_list_from_items():
-    from presentation.routes.colleagues import _unwrap_user_list
+    from office.contacts.presentation.routes.colleagues import _unwrap_user_list
 
     assert _unwrap_user_list([{"id": 1}]) == [{"id": 1}]
     assert _unwrap_user_list({"items": [{"id": 2}]}) == [{"id": 2}]
@@ -15,7 +15,7 @@ def test_unwrap_user_list_from_items():
 
 @pytest.mark.unit
 def test_normalize_colleague():
-    from presentation.schemas import normalize_colleague
+    from office.contacts.presentation.schemas import normalize_colleague
 
     row = normalize_colleague({"id": 5, "email": "x@y.z", "displayName": "Bob"})
     assert row is not None
@@ -25,8 +25,8 @@ def test_normalize_colleague():
 
 @pytest.mark.unit
 def test_employee_label_prefers_display_name():
-    from presentation.routes.colleagues import _employee_label
-    from presentation.schemas import ColleagueOut
+    from office.contacts.presentation.routes.colleagues import _employee_label
+    from office.contacts.presentation.schemas import ColleagueOut
 
     row = ColleagueOut(id=1, email="a@b.c", display_name="Alice", role="Сотрудник")
     assert _employee_label(row) == "Alice"
@@ -35,7 +35,7 @@ def test_employee_label_prefers_display_name():
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_contacts_health():
-    from presentation.api import app
+    from office.contacts.presentation.api import app
     from httpx import ASGITransport, AsyncClient
 
     transport = ASGITransport(app=app)
@@ -51,9 +51,9 @@ async def test_contacts_health():
 async def test_internal_extensions_crud_and_duplicate():
     from httpx import ASGITransport, AsyncClient
 
-    from infrastructure.database import Base, engine
-    from presentation.api import app
-    from presentation.dependencies import get_current_user
+    from office.contacts.infrastructure.database import Base, engine
+    from office.contacts.presentation.api import app
+    from office.contacts.presentation.dependencies import get_current_user
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
@@ -108,9 +108,9 @@ async def test_internal_extensions_crud_and_duplicate():
 async def test_internal_extensions_write_forbidden_for_employee():
     from httpx import ASGITransport, AsyncClient
 
-    from infrastructure.database import Base, engine
-    from presentation.api import app
-    from presentation.dependencies import get_current_user
+    from office.contacts.infrastructure.database import Base, engine
+    from office.contacts.presentation.api import app
+    from office.contacts.presentation.dependencies import get_current_user
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -138,9 +138,9 @@ async def test_internal_extensions_write_forbidden_for_employee():
 async def test_internal_extensions_write_allowed_for_it():
     from httpx import ASGITransport, AsyncClient
 
-    from infrastructure.database import Base, engine
-    from presentation.api import app
-    from presentation.dependencies import get_current_user
+    from office.contacts.infrastructure.database import Base, engine
+    from office.contacts.presentation.api import app
+    from office.contacts.presentation.dependencies import get_current_user
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
