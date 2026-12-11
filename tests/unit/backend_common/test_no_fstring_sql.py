@@ -23,7 +23,6 @@ _SCAN_DIRS = (
     "attendance",
     "vacation",
     "todos",
-    "backup",
     "contacts",
     "call_schedule",
 )

@@ -57,7 +57,7 @@ services:
     extends:
       file: docker-compose.yml
       service: gateway
-    ports:
+    ports: !override
       - "${GATEWAY_PORT:-1234}:1234"
     environment:
       AUTH_SESSION_COOKIE_SECURE: "false"
