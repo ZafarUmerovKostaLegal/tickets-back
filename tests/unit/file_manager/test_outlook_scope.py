@@ -3,7 +3,7 @@ from support.service_path import ensure_service_in_path
 
 def test_outlook_whitelist():
     ensure_service_in_path("file_manager")
-    from presentation.outlook_scope import outlook_path_allowed
+    from office.file_manager.presentation.outlook_scope import outlook_path_allowed
 
     assert outlook_path_allowed("GET", "/api/v1/files/clients")
     assert outlook_path_allowed("GET", "/api/v1/files/matters/abc/browse")
@@ -16,7 +16,7 @@ def test_outlook_whitelist():
 
 def test_outlook_pane_routes_allowed():
     ensure_service_in_path("file_manager")
-    from presentation.outlook_scope import outlook_path_allowed
+    from office.file_manager.presentation.outlook_scope import outlook_path_allowed
 
     assert outlook_path_allowed("POST", "/api/v1/files/mail/lookup")
     assert outlook_path_allowed("GET", "/api/v1/files/mail/suggestions")

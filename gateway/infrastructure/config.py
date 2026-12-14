@@ -18,10 +18,10 @@ _DEFAULT_SERVICE_URLS: dict[str, str] = {
     "contacts_service_url": "http://office:1248",
     "correspondence_service_url": "http://correspondence:1249",
     "hr_service_url": "http://office:1250",
-    "legal_hub_service_url": "http://legal_hub:1254",
-    "file_manager_service_url": "http://file_manager:1255",
+    "legal_hub_service_url": "http://office:1254",
+    "file_manager_service_url": "http://office:1255",
     "kosta_daily_service_url": "http://kosta_daily:1251",
-    "file_guard_service_url": "http://file_guard:1253",
+    "file_guard_service_url": "http://office:1253",
     "smart_home_service_url": "",
 }
 

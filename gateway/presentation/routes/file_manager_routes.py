@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/v1/files", tags=["file_manager"])
 _FILE_MANAGER_503_HINT = (
     "Gateway не достучался до микросервиса File Manager. Проверьте: "
     "1) контейнер file_manager запущен; "
-    "2) FILE_MANAGER_SERVICE_URL=http://file_manager:1255; "
+    "2) FILE_MANAGER_SERVICE_URL=http://office:1255; "
     "3) GET /health/file-manager"
 )
 

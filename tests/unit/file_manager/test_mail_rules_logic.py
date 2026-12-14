@@ -6,7 +6,7 @@ from support.service_path import ensure_service_in_path
 
 def _mod():
     ensure_service_in_path("file_manager")
-    import application.mail_rules as mail_rules
+    import office.file_manager.application.mail_rules as mail_rules
 
     return mail_rules
 

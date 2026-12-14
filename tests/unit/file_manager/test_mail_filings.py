@@ -13,10 +13,10 @@ def env(monkeypatch):
     ensure_service_in_path("file_manager")
     from fastapi.testclient import TestClient
 
-    import infrastructure.tt_directory as tt
-    import presentation.common as common
-    from presentation.api import app
-    from presentation.deps import Viewer, get_viewer
+    import office.file_manager.infrastructure.tt_directory as tt
+    import office.file_manager.presentation.common as common
+    from office.file_manager.presentation.api import app
+    from office.file_manager.presentation.deps import Viewer, get_viewer
 
     directory = tt.Directory(
         clients={"c1": tt.Client("c1", "Acme LLC", False)},

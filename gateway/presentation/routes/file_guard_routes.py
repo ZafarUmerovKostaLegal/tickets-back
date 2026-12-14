@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/v1/file-guard", tags=["file-guard"])
 
 _HINT = (
     "Gateway не достучался до микросервиса file_guard. Проверьте контейнер file_guard "
-    "и FILE_GUARD_SERVICE_URL=http://file_guard:1253"
+    "и FILE_GUARD_SERVICE_URL=http://office:1253"
 )
 
 _HOP = frozenset({

@@ -349,7 +349,7 @@ async def health_legal_hub():
             status_code=503,
             content={
                 "detail": "LEGAL_HUB_SERVICE_URL not configured",
-                "hint": "Задайте LEGAL_HUB_SERVICE_URL, например http://legal_hub:1254",
+                "hint": "Задайте LEGAL_HUB_SERVICE_URL, например http://office:1254",
             },
         )
     try:
@@ -385,7 +385,7 @@ async def health_file_manager():
             status_code=503,
             content={
                 "detail": "FILE_MANAGER_SERVICE_URL not configured",
-                "hint": "Задайте FILE_MANAGER_SERVICE_URL, например http://file_manager:1255",
+                "hint": "Задайте FILE_MANAGER_SERVICE_URL, например http://office:1255",
             },
         )
     try:

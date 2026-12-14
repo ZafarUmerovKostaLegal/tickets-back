@@ -9,7 +9,7 @@ ensure_service_in_path("legal_hub")
 
 @pytest.fixture
 def sent(monkeypatch):
-    import application.task_mail as task_mail
+    import office.legal_hub.application.task_mail as task_mail
 
     calls: list[dict] = []
 
@@ -35,14 +35,14 @@ def sent(monkeypatch):
 
 
 def _settings(**overrides):
-    from infrastructure.config import Settings
+    from office.legal_hub.infrastructure.config import Settings
 
     values = {"ws_internal_secret": "s3cret", "smtp_host": "", "smtp_user": "", "smtp_password": "", **overrides}
     return Settings().model_copy(update=values)
 
 
 def test_assignee_gets_an_in_app_notification_without_mail(sent):
-    from application.task_mail import notify_assignee
+    from office.legal_hub.application.task_mail import notify_assignee
 
     asyncio.run(notify_assignee(
         _settings(), authorization="", assignee_user_id=12, actor={"id": 4, "display_name": "Partner P"},
@@ -57,7 +57,7 @@ def test_assignee_gets_an_in_app_notification_without_mail(sent):
 
 
 def test_no_notification_to_yourself_or_without_secret(sent):
-    from application.task_mail import notify_assignee
+    from office.legal_hub.application.task_mail import notify_assignee
 
     asyncio.run(notify_assignee(
         _settings(), authorization="", assignee_user_id=4, actor={"id": 4}, title="x", project="", due_on=None, kind="assigned",

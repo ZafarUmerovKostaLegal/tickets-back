@@ -28,10 +28,32 @@ PORTS: dict[str, int] = {
     "call_schedule": 1245,
     "contacts": 1248,
     "hr": 1250,
+    "file_guard": 1253,
+    "legal_hub": 1254,
+    "file_manager": 1255,
 }
 
 # Per-module names that must never be shared: a global one would point every module at the same place.
 PER_MODULE_ONLY = ("DATABASE_URL", "MEDIA_PATH", "MAX_UPLOAD_MB")
+
+# Read from the environment on every request, not only at import, so a module could not see a ``MODULE__`` copy:
+# these must be set without a prefix. BLOB_ENCRYPTION_KEY is the one key legal_hub and file_manager always shared.
+SHARED_ONLY = ("BLOB_ENCRYPTION_KEY",)
+
+# Settings naming a directory that holds the module's files. They must be absolute and, when the module has a
+# DATA_DIR (its volume), inside it: a path left relative or outside would show an empty store instead of the files.
+STORAGE_SETTINGS: dict[str, tuple[str, ...]] = {
+    "hr": ("media_path",),
+    "legal_hub": ("drive_blob_dir",),
+    "file_manager": ("blob_dir", "mirror_dir"),
+    "file_guard": ("files_dir",),
+}
+
+# Modules whose files go through backend_common.blob_store (encrypted at rest when BLOB_ENCRYPTION_KEY is set).
+BLOB_STORES: dict[str, str] = {
+    "legal_hub": "drive_blob_dir",
+    "file_manager": "blob_dir",
+}
 
 _RELATIVE_SQLITE = re.compile(r"^sqlite(\+aiosqlite)?:///\./data/")
 
@@ -46,6 +68,8 @@ class LoadedModule:
     port: int
     app: object
     database: object  # the module's infrastructure.database
+    settings: object = None  # the module's infrastructure.config settings
+    data_dir: str = ""  # where the module's volume is mounted (MODULE__DATA_DIR), "" when it has none
 
     @property
     def engine(self):
@@ -76,6 +100,13 @@ def check_no_global_per_module_vars() -> None:
     if found:
         raise OfficeConfigError(
             f"{found} are set without a module prefix; set them per module instead (for example HR__DATABASE_URL)"
+        )
+    prefixed = sorted(
+        key for key in os.environ for name in SHARED_ONLY if key.endswith(f"__{name}") and key != name
+    )
+    if prefixed:
+        raise OfficeConfigError(
+            f"{prefixed} are set with a module prefix; set them once without a prefix (for example BLOB_ENCRYPTION_KEY)"
         )
 
 
@@ -112,7 +143,10 @@ def load(module: str) -> LoadedModule:
         raise OfficeConfigError(f"unknown module {module!r}")
     with module_environment(module):
         config = importlib.import_module(f"office.{module}.infrastructure.config")
-        config.get_settings()
+        settings = config.get_settings()
         database = importlib.import_module(f"office.{module}.infrastructure.database")
         api = importlib.import_module(f"office.{module}.presentation.api")
-    return LoadedModule(name=module, port=PORTS[module], app=api.app, database=database)
+    data_dir = (os.environ.get(f"{prefix(module)}DATA_DIR") or "").rstrip("/")
+    return LoadedModule(
+        name=module, port=PORTS[module], app=api.app, database=database, settings=settings, data_dir=data_dir
+    )

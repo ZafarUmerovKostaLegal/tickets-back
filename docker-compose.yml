@@ -24,10 +24,10 @@ services:
       - CONTACTS_SERVICE_URL=http://office:1248
       - CORRESPONDENCE_SERVICE_URL=${CORRESPONDENCE_SERVICE_URL:-http://correspondence:1249}
       - HR_SERVICE_URL=http://office:1250
-      - LEGAL_HUB_SERVICE_URL=${LEGAL_HUB_SERVICE_URL:-http://legal_hub:1254}
-      - FILE_MANAGER_SERVICE_URL=${FILE_MANAGER_SERVICE_URL:-http://file_manager:1255}
+      - LEGAL_HUB_SERVICE_URL=http://office:1254
+      - FILE_MANAGER_SERVICE_URL=http://office:1255
       - KOSTA_DAILY_SERVICE_URL=${KOSTA_DAILY_SERVICE_URL:-http://kosta_daily:1251}
-      - FILE_GUARD_SERVICE_URL=${FILE_GUARD_SERVICE_URL:-http://file_guard:1253}
+      - FILE_GUARD_SERVICE_URL=http://office:1253
       - SMART_HOME_SERVICE_URL=${SMART_HOME_SERVICE_URL:-http://host.docker.internal:8765}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       - ATTENDANCE_HIKVISION_ALLOWED_IPS=${ATTENDANCE_HIKVISION_ALLOWED_IPS:-}
@@ -68,20 +68,15 @@ services:
         condition: service_started
       correspondence:
         condition: service_started
-      legal_hub:
-        condition: service_started
-      file_manager:
-        condition: service_started
       kosta_daily:
-        condition: service_started
-      file_guard:
         condition: service_started
       office:
         condition: service_started
       redis:
         condition: service_started
 
-  # tickets, notifications, inventory, attendance, todos, vacation, call_schedule, contacts, hr: one container.
+  # tickets, notifications, inventory, attendance, todos, vacation, call_schedule, contacts, hr,
+  # legal_hub, file_manager, file_guard: one container.
   # Each module keeps its old port. Its settings are the old container's, prefixed with MODULE__ (office/modules.py).
   # Databases and volumes are the same ones as before; office refuses to start a module whose database
   # is missing or has none of its tables (office/guard.py). Check before switching:
@@ -180,10 +175,46 @@ services:
       - HR__DATABASE_URL=${HR_DATABASE_URL:-sqlite+aiosqlite:///./data/hr.db}
       - HR__DATA_DIR=/data/hr
       - HR__MEDIA_PATH=/data/hr/media
+      # legal_hub, file_manager, file_guard: each keeps its SQLite file and stored files in its own volume,
+      # mounted at /data/<module>; the store paths below are where they were in the old containers (/app/data/...).
+      # BLOB_ENCRYPTION_KEY is read on every request, so it is shared (no prefix), as both services always had it.
+      - BLOB_ENCRYPTION_KEY=${BLOB_ENCRYPTION_KEY:-}
+      - LEGAL_HUB__AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
+      - LEGAL_HUB__DATABASE_URL=${LEGAL_HUB_DATABASE_URL:-sqlite+aiosqlite:///./data/legal_hub.db}
+      - LEGAL_HUB__DATA_DIR=/data/legal_hub
+      - LEGAL_HUB__LEGAL_HUB_DRIVE_BLOB_DIR=/data/legal_hub/drive-blobs
+      - LEGAL_HUB__LEGAL_HUB_PUBLIC_APP_URL=${LEGAL_HUB_PUBLIC_APP_URL:-https://tickets.kostalegal.com}
+      - LEGAL_HUB__LEGAL_HUB_SMTP_HOST=${LEGAL_HUB_SMTP_HOST:-${EXPENSE_SMTP_HOST:-}}
+      - LEGAL_HUB__LEGAL_HUB_SMTP_PORT=${LEGAL_HUB_SMTP_PORT:-${EXPENSE_SMTP_PORT:-587}}
+      - LEGAL_HUB__LEGAL_HUB_SMTP_USER=${LEGAL_HUB_SMTP_USER:-${EXPENSE_SMTP_USER:-}}
+      - LEGAL_HUB__LEGAL_HUB_SMTP_PASSWORD=${LEGAL_HUB_SMTP_PASSWORD:-${EXPENSE_SMTP_PASSWORD:-}}
+      - LEGAL_HUB__LEGAL_HUB_SMTP_USE_TLS=${LEGAL_HUB_SMTP_USE_TLS:-${EXPENSE_SMTP_USE_TLS:-true}}
+      - LEGAL_HUB__LEGAL_HUB_MAIL_FROM=${LEGAL_HUB_MAIL_FROM:-${EXPENSE_MAIL_FROM:-}}
+      - LEGAL_HUB__NOTIFICATION_PUSH_URL=${NOTIFICATION_PUSH_URL:-http://gateway:1234/api/v1/notifications/system}
+      - LEGAL_HUB__NOTIFICATIONS_SERVICE_URL=http://office:1237
+      - FILE_MANAGER__AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
+      - FILE_MANAGER__TIME_TRACKING_SERVICE_URL=${TIME_TRACKING_SERVICE_URL:-http://time_tracking:1241}
+      - FILE_MANAGER__DATABASE_URL=${FILE_MANAGER_DATABASE_URL:-sqlite+aiosqlite:///./data/file_manager.db}
+      - FILE_MANAGER__DATA_DIR=/data/file_manager
+      - FILE_MANAGER__FILE_MANAGER_BLOB_DIR=/data/file_manager/blobs
+      - FILE_MANAGER__FILE_MANAGER_MAX_FILE_BYTES=${FILE_MANAGER_MAX_FILE_BYTES:-52428800}
+      - FILE_MANAGER__FILE_MANAGER_MONITORING_PASSWORD=${FILE_MANAGER_MONITORING_PASSWORD:-}
+      - FILE_MANAGER__AZURE_TENANT_ID=${AZURE_TENANT_ID:-}
+      - FILE_MANAGER__AZURE_CLIENT_ID=${AZURE_CLIENT_ID:-}
+      - FILE_MANAGER__AZURE_CLIENT_SECRET=${AZURE_CLIENT_SECRET:-}
+      - FILE_GUARD__NOTIFICATIONS_SERVICE_URL=http://office:1237
+      - FILE_GUARD__FILE_GUARD_AGENT_TOKEN=${FILE_GUARD_AGENT_TOKEN:-}
+      - FILE_GUARD__FILE_GUARD_NOTIFY_EMAILS=${FILE_GUARD_NOTIFY_EMAILS:-aakhmadjonov@kostalegal.com,zumerov@kostalegal.com}
+      - FILE_GUARD__DATABASE_URL=${FILE_GUARD_DATABASE_URL:-sqlite+aiosqlite:///./data/file_guard.db}
+      - FILE_GUARD__DATA_DIR=/data/file_guard
+      - FILE_GUARD__FILE_GUARD_FILES_DIR=/data/file_guard/files
     volumes:
       - media_storage:/app/media
       - contacts_data:/data/contacts
       - hr_data:/data/hr
+      - legal_hub_data:/data/legal_hub
+      - file_manager_data:/data/file_manager
+      - file_guard_data:/data/file_guard
     healthcheck:
       test: [ "CMD", "python", "-m", "office.healthcheck" ]
       interval: 15s
@@ -205,75 +236,6 @@ services:
         condition: service_healthy
       call_schedule_db:
         condition: service_healthy
-      auth:
-        condition: service_healthy
-      time_tracking:
-        condition: service_started
-      redis:
-        condition: service_started
-
-  legal_hub:
-    build:
-      context: .
-      dockerfile: legal_hub/Dockerfile
-    restart: unless-stopped
-    environment:
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
-      - DATABASE_URL=${LEGAL_HUB_DATABASE_URL:-sqlite+aiosqlite:///./data/legal_hub.db}
-      - BLOB_ENCRYPTION_KEY=${BLOB_ENCRYPTION_KEY:-}
-      - LEGAL_HUB_PUBLIC_APP_URL=${LEGAL_HUB_PUBLIC_APP_URL:-https://tickets.kostalegal.com}
-      - LEGAL_HUB_SMTP_HOST=${LEGAL_HUB_SMTP_HOST:-${EXPENSE_SMTP_HOST:-}}
-      - LEGAL_HUB_SMTP_PORT=${LEGAL_HUB_SMTP_PORT:-${EXPENSE_SMTP_PORT:-587}}
-      - LEGAL_HUB_SMTP_USER=${LEGAL_HUB_SMTP_USER:-${EXPENSE_SMTP_USER:-}}
-      - LEGAL_HUB_SMTP_PASSWORD=${LEGAL_HUB_SMTP_PASSWORD:-${EXPENSE_SMTP_PASSWORD:-}}
-      - LEGAL_HUB_SMTP_USE_TLS=${LEGAL_HUB_SMTP_USE_TLS:-${EXPENSE_SMTP_USE_TLS:-true}}
-      - LEGAL_HUB_MAIL_FROM=${LEGAL_HUB_MAIL_FROM:-${EXPENSE_MAIL_FROM:-}}
-      - NOTIFICATION_PUSH_URL=${NOTIFICATION_PUSH_URL:-http://gateway:1234/api/v1/notifications/system}
-      - NOTIFICATIONS_SERVICE_URL=http://office:1237
-      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-    volumes:
-      - legal_hub_data:/app/data
-    healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1254/health\", timeout=3)"' ]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    depends_on:
-      auth:
-        condition: service_healthy
-      redis:
-        condition: service_started
-
-  file_manager:
-    build:
-      context: .
-      dockerfile: file_manager/Dockerfile
-    restart: unless-stopped
-    environment:
-      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - AUTH_SESSION_COOKIE_NAME=${AUTH_SESSION_COOKIE_NAME:-kl_access_token}
-      - TIME_TRACKING_SERVICE_URL=${TIME_TRACKING_SERVICE_URL:-http://time_tracking:1241}
-      - DATABASE_URL=${FILE_MANAGER_DATABASE_URL:-sqlite+aiosqlite:///./data/file_manager.db}
-      - BLOB_ENCRYPTION_KEY=${BLOB_ENCRYPTION_KEY:-}
-      - FILE_MANAGER_MAX_FILE_BYTES=${FILE_MANAGER_MAX_FILE_BYTES:-52428800}
-      - FILE_MANAGER_MONITORING_PASSWORD=${FILE_MANAGER_MONITORING_PASSWORD:-}
-      - AZURE_TENANT_ID=${AZURE_TENANT_ID:-}
-      - AZURE_CLIENT_ID=${AZURE_CLIENT_ID:-}
-      - AZURE_CLIENT_SECRET=${AZURE_CLIENT_SECRET:-}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-    volumes:
-      - file_manager_data:/app/data
-    healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1255/health\", timeout=3)"' ]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    depends_on:
       auth:
         condition: service_healthy
       time_tracking:
@@ -746,36 +708,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-
-  file_guard:
-    build:
-      context: .
-      dockerfile: file_guard/Dockerfile
-    restart: unless-stopped
-    environment:
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:-http://auth:1236}
-      - NOTIFICATIONS_SERVICE_URL=http://office:1237
-      - WS_INTERNAL_SECRET=${WS_INTERNAL_SECRET:-}
-      - FILE_GUARD_AGENT_TOKEN=${FILE_GUARD_AGENT_TOKEN:-}
-      - FILE_GUARD_NOTIFY_EMAILS=${FILE_GUARD_NOTIFY_EMAILS:-aakhmadjonov@kostalegal.com,zumerov@kostalegal.com}
-      - DATABASE_URL=${FILE_GUARD_DATABASE_URL:-sqlite+aiosqlite:///./data/file_guard.db}
-      - FILE_GUARD_FILES_DIR=/app/data/files
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-    volumes:
-      - file_guard_data:/app/data
-    healthcheck:
-      test: [ "CMD-SHELL", 'python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:1253/health\", timeout=3)"' ]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    depends_on:
-      auth:
-        condition: service_healthy
-      office:
-        condition: service_started
-      redis:
-        condition: service_started
 
 volumes:
   media_storage:

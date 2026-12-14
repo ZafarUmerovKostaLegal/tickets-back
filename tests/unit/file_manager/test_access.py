@@ -7,7 +7,7 @@ from support.service_path import ensure_service_in_path
 
 def _access():
     ensure_service_in_path("file_manager")
-    import application.access as access
+    import office.file_manager.application.access as access
 
     return access
 
@@ -61,7 +61,7 @@ def test_file_kind_and_safe_name():
 def test_effective_grant_handles_temporary_and_suspended_entries():
     from datetime import datetime, timedelta, timezone
 
-    from application.access import effective_grant
+    from office.file_manager.application.access import effective_grant
 
     at = datetime(2026, 11, 24, 12, tzinfo=timezone.utc)
     assert effective_grant("read", None, None, at) == "read"
@@ -73,7 +73,7 @@ def test_effective_grant_handles_temporary_and_suspended_entries():
 
 
 def test_folder_levels_inherit_until_a_folder_breaks_the_chain():
-    from application.access import folder_levels
+    from office.file_manager.application.access import folder_levels
 
     parents = {"a": None, "a1": "a", "a1x": "a1", "a2": "a", "b": None}
     assert folder_levels(parents, {"a": "read"}, set()) == {"a": "read", "a1": "read", "a1x": "read", "a2": "read"}
@@ -85,7 +85,7 @@ def test_folder_levels_inherit_until_a_folder_breaks_the_chain():
 
 
 def test_folder_levels_own_resets_inherited_access():
-    from application.access import folder_levels
+    from office.file_manager.application.access import folder_levels
 
     parents = {"a": None, "a1": "a", "a1x": "a1"}
     levels = folder_levels(parents, {"a": "read", "a1": "own"}, set())

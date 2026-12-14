@@ -19,12 +19,12 @@ def drive():
     ensure_service_in_path("legal_hub")
     from fastapi import FastAPI
 
-    from infrastructure.database import Base, engine
-    from infrastructure import models  # noqa: F401
-    from presentation.deps import require_user
-    from presentation.routes.drive import router
-    from presentation.routes.drive_uploads import router as uploads_router
-    from presentation.routes.drive_preview import router as preview_router
+    from office.legal_hub.infrastructure.database import Base, engine
+    from office.legal_hub.infrastructure import models  # noqa: F401
+    from office.legal_hub.presentation.deps import require_user
+    from office.legal_hub.presentation.routes.drive import router
+    from office.legal_hub.presentation.routes.drive_uploads import router as uploads_router
+    from office.legal_hub.presentation.routes.drive_preview import router as preview_router
 
     current = {"user": ADMIN}
     loop = asyncio.new_event_loop()
@@ -177,7 +177,7 @@ def test_bulk_delete_and_zip(drive):
 
 def test_unique_name_and_path_helpers():
     ensure_service_in_path("legal_hub")
-    from presentation.routes.drive import split_path, unique_name
+    from office.legal_hub.presentation.routes.drive import split_path, unique_name
 
     assert unique_name("Отчёт.pdf", {"отчёт.pdf"}, is_file=True) == "Отчёт (2).pdf"
     assert unique_name("Отчёт (2).pdf", {"отчёт (2).pdf", "отчёт (3).pdf"}, is_file=True) == "Отчёт (4).pdf"
@@ -216,7 +216,7 @@ def test_large_files_upload_in_chunks_into_folders_and_stream_back(drive):
 
 
 def test_deleted_files_are_kept_and_can_be_restored(drive):
-    from infrastructure import blobs
+    from office.legal_hub.infrastructure import blobs
     import hashlib
 
     payload = os.urandom(60_000)
@@ -242,8 +242,8 @@ def test_deleted_files_are_kept_and_can_be_restored(drive):
 
 
 def test_upload_limits_size_space_and_parallel_devices(drive, monkeypatch):
-    from infrastructure import blobs
-    import presentation.routes.drive_uploads as uploads
+    from office.legal_hub.infrastructure import blobs
+    import office.legal_hub.presentation.routes.drive_uploads as uploads
 
     assert drive.call("POST", "/uploads", json={"name": "x.iso", "size": 3 * 1024 ** 3}).status_code == 413
     monkeypatch.setattr(blobs.store, "free_bytes", lambda: 1024)

@@ -9,9 +9,6 @@ _SERVICE_DIR_NAMES = (
     "auth",
     "time_tracking",
     "expenses",
-    "legal_hub",
-    "file_manager",
-    "file_guard",
     "correspondence",
     "kosta_daily",
 )
@@ -26,6 +23,9 @@ _OFFICE_MODULES = (
     "call_schedule",
     "contacts",
     "hr",
+    "legal_hub",
+    "file_manager",
+    "file_guard",
 )
 
 

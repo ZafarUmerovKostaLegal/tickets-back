@@ -11,12 +11,12 @@ def env(monkeypatch):
     ensure_service_in_path("file_manager")
     from fastapi.testclient import TestClient
 
-    import infrastructure.tt_directory as tt
-    import presentation.common as common
-    import presentation.monitoring_lock as monitoring_lock
-    import presentation.routes.admin as admin
-    from presentation.api import app
-    from presentation.deps import Viewer, get_viewer
+    import office.file_manager.infrastructure.tt_directory as tt
+    import office.file_manager.presentation.common as common
+    import office.file_manager.presentation.monitoring_lock as monitoring_lock
+    import office.file_manager.presentation.routes.admin as admin
+    from office.file_manager.presentation.api import app
+    from office.file_manager.presentation.deps import Viewer, get_viewer
 
     directory = tt.Directory(
         clients={"c1": tt.Client("c1", "Acme LLC", False)},
@@ -314,7 +314,7 @@ def test_document_access_entries_and_confidential_mode(env):
 def test_erase_deletes_for_good_and_frees_unshared_files(env):
     client, state, Viewer = env
     base = "/api/v1/files"
-    import infrastructure.blobs as blobs
+    import office.file_manager.infrastructure.blobs as blobs
 
     folder_id = next(f["id"] for f in client.get(f"{base}/matters/m1/browse").json()["folders"] if f["name"] == "Agreements")
 

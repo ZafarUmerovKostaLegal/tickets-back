@@ -18,13 +18,13 @@ def env(monkeypatch):
     monkeypatch.setenv("AZURE_CLIENT_SECRET", "secret")
     from fastapi.testclient import TestClient
 
-    import infrastructure.config as config
-    import infrastructure.graph_mail as graph_mail
-    import infrastructure.tt_directory as tt
-    import presentation.autofile as autofile
-    import presentation.common as common
-    from presentation.api import app
-    from presentation.deps import Viewer, get_viewer
+    import office.file_manager.infrastructure.config as config
+    import office.file_manager.infrastructure.graph_mail as graph_mail
+    import office.file_manager.infrastructure.tt_directory as tt
+    import office.file_manager.presentation.autofile as autofile
+    import office.file_manager.presentation.common as common
+    from office.file_manager.presentation.api import app
+    from office.file_manager.presentation.deps import Viewer, get_viewer
 
     config.get_settings.cache_clear()
     graph_mail.reset_token_cache()
@@ -191,7 +191,7 @@ def test_autofile_updates_one_document_per_conversation_and_marks_messages(env):
     client.put(f"{BASE}/mail/autofile", json={"enabled": True})
     patches: list[tuple[str, dict]] = []
     created: list[dict] = []
-    from infrastructure import graph_mail
+    from office.file_manager.infrastructure import graph_mail
     graph_mail._category_ready.clear()
 
     def eml(mid: str) -> bytes:
@@ -249,7 +249,7 @@ def test_autofile_updates_one_document_per_conversation_and_marks_messages(env):
 
 def test_conversation_is_read_from_the_viewers_own_mailbox(env, monkeypatch):
     client, state, Viewer, _ = env
-    import infrastructure.graph_mail as graph_mail
+    import office.file_manager.infrastructure.graph_mail as graph_mail
 
     seen: list[str] = []
 

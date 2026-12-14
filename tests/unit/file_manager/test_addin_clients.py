@@ -15,8 +15,8 @@ def env():
     ensure_service_in_path("file_manager")
     from fastapi.testclient import TestClient
 
-    from presentation.api import app
-    from presentation.deps import Viewer, get_viewer
+    from office.file_manager.presentation.api import app
+    from office.file_manager.presentation.deps import Viewer, get_viewer
 
     state = {"viewer": Viewer(7, "Iroda T", False, False, "Bearer x")}
     app.dependency_overrides[get_viewer] = lambda: state["viewer"]
@@ -52,8 +52,8 @@ def test_heartbeat_upserts_and_managers_see_who_is_online(env):
 
 def test_quiet_installs_are_offline_and_bad_ids_ignored(env):
     client, state, Viewer = env
-    import infrastructure.models as models
-    import presentation.routes.addin as addin
+    import office.file_manager.infrastructure.models as models
+    import office.file_manager.presentation.routes.addin as addin
 
     assert _beat(client, clientId="../../etc").json() == {"ok": False}
     assert _beat(client).status_code == 200
@@ -71,7 +71,7 @@ def test_quiet_installs_are_offline_and_bad_ids_ignored(env):
 
 def test_failed_sign_ins_are_reported_anonymously_and_throttled(env):
     client, state, Viewer = env
-    import presentation.routes.addin as addin
+    import office.file_manager.presentation.routes.addin as addin
 
     addin._failure_hits.clear()
     body = {"clientId": "outlook-mobile01", "email": "Iroda@Kostalegal.com", "host": "outlook", "platform": "ios",

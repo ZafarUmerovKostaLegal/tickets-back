@@ -72,7 +72,7 @@ def test_cancel_and_size_limits(env, monkeypatch):
     assert client.delete(f"{BASE}/uploads/{session['id']}").json() == {"ok": True}
     assert client.get(f"{BASE}/uploads/{session['id']}").status_code == 404
 
-    import infrastructure.blobs as blobs
+    import office.file_manager.infrastructure.blobs as blobs
     monkeypatch.setattr(blobs, "free_bytes", lambda: 1024)
     too_big = client.post(f"{BASE}/matters/m1/uploads", json={"name": "huge.bin", "size": 5 * 1024 ** 3, "folderId": folder})
     assert too_big.status_code == 413 and "2.0 ГБ" in too_big.json()["detail"]
@@ -82,7 +82,7 @@ def test_cancel_and_size_limits(env, monkeypatch):
 
 def test_parallel_uploads_from_many_devices_are_capped(env):
     client, _, _ = env
-    import presentation.routes.uploads as uploads
+    import office.file_manager.presentation.routes.uploads as uploads
     folder = _folder(client, "Agreements")
     for index in range(uploads.MAX_ACTIVE_PER_USER):
         _start(client, folder, f"part{index}.bin", 10)
@@ -98,8 +98,8 @@ def test_signed_link_downloads_without_session_and_expires(env, monkeypatch):
     link = client.post(f"{BASE}/documents/{doc['id']}/link").json()
     assert link["url"].startswith("/api/v1/files/dl/") and link["expiresIn"] == 300
 
-    from presentation.api import app
-    from presentation.deps import get_viewer
+    from office.file_manager.presentation.api import app
+    from office.file_manager.presentation.deps import get_viewer
     app.dependency_overrides.pop(get_viewer)  # the browser follows the link without an Authorization header
     full = client.get(link["url"])
     assert full.status_code == 200 and full.content == payload
@@ -108,15 +108,15 @@ def test_signed_link_downloads_without_session_and_expires(env, monkeypatch):
     assert part.status_code == 206 and part.content == payload[:10]
 
     assert client.get(link["url"][:-2] + "00").status_code == 403
-    import presentation.routes.documents as documents
+    import office.file_manager.presentation.routes.documents as documents
     monkeypatch.setattr(documents.time, "time", lambda: 10 ** 12)
     assert client.get(link["url"]).status_code == 410
 
 
 def test_deleting_forever_keeps_files_and_super_admin_can_restore(env):
     client, state, Viewer = env
-    import infrastructure.blobs as blobs
-    from presentation.versioning import digest
+    import office.file_manager.infrastructure.blobs as blobs
+    from office.file_manager.presentation.versioning import digest
 
     folder = _folder(client, "Agreements")
     _, solo = _upload(client, folder, "Solo.pdf", b"only here")

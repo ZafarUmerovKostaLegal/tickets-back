@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/v1/legal-hub", tags=["legal_hub"])
 _LEGAL_HUB_503_HINT = (
     "Gateway не достучался до микросервиса Legal Hub. Проверьте: "
     "1) контейнер legal_hub запущен; "
-    "2) LEGAL_HUB_SERVICE_URL=http://legal_hub:1254; "
+    "2) LEGAL_HUB_SERVICE_URL=http://office:1254; "
     "3) GET /health/legal-hub"
 )
 

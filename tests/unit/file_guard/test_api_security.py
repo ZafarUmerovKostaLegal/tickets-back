@@ -11,11 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from infrastructure.config import get_settings
-from infrastructure.database import Base, get_session
-from infrastructure.models import FileGuardEventModel
-from presentation.api import app
-from presentation.deps import get_current_user
+from office.file_guard.infrastructure.config import get_settings
+from office.file_guard.infrastructure.database import Base, get_session
+from office.file_guard.infrastructure.models import FileGuardEventModel
+from office.file_guard.presentation.api import app
+from office.file_guard.presentation.deps import get_current_user
 
 TOKEN = "a" * 32
 
@@ -396,7 +396,7 @@ async def test_notification_stays_on_internal_services(api, monkeypatch):
             assert "\r" not in description
             return FakeResponse()
 
-    monkeypatch.setattr("application.notify.httpx.AsyncClient", FakeClient)
+    monkeypatch.setattr("office.file_guard.application.notify.httpx.AsyncClient", FakeClient)
     created = await client.post(
         "/api/v1/file-guard/agent/events",
         data={"meta": _meta(resource="http://evil.example/hook\r\nBcc: boss")},

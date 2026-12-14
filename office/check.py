@@ -11,12 +11,27 @@ office: the counts must match the old services' databases.
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 
 from sqlalchemy import func, select, text
 
+from backend_common.blob_crypto import load_key
 from office import guard
-from office.modules import OfficeConfigError, check_no_global_per_module_vars, enabled_modules, load
+from office.modules import BLOB_STORES, OfficeConfigError, check_no_global_per_module_vars, enabled_modules, load
+
+
+def _report_storage(module) -> None:
+    for attr, path in guard.storage_paths(module).items():
+        if path.is_dir():
+            files = sum(len(names) for _, _, names in os.walk(path))
+            print(f"  {attr}: {path} ({files} files)")
+        else:
+            print(f"  {attr}: {path} (does not exist yet)")
+    attr = BLOB_STORES.get(module.name)
+    if attr:
+        encrypted = guard.encrypted_blob_sample(guard.storage_paths(module)[attr]) is not None
+        print(f"  BLOB_ENCRYPTION_KEY {'set' if load_key() else 'NOT set'}; encrypted files found: {'yes' if encrypted else 'no'}")
 
 
 async def _report(module) -> bool:
@@ -29,6 +44,7 @@ async def _report(module) -> bool:
     except Exception as exc:  # noqa: BLE001
         print(f"  ERROR: {exc!r}")
         return False
+    _report_storage(module)
     if not found:
         print("  allowed to start on an empty database (OFFICE_ALLOW_EMPTY_DB)")
         return True

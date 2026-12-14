@@ -1,9 +1,9 @@
-from application.policy import pick_daily_send_limit
-from application.security import agent_token_configured, agent_token_matches, safe_file_name
-from application.storage import resolve_stored_file
-from infrastructure.config import get_settings
-from infrastructure.models import FileGuardPolicyModel
-from presentation.deps import bearer_from_request, journal_login_allowed
+from office.file_guard.application.policy import pick_daily_send_limit
+from office.file_guard.application.security import agent_token_configured, agent_token_matches, safe_file_name
+from office.file_guard.application.storage import resolve_stored_file
+from office.file_guard.infrastructure.config import get_settings
+from office.file_guard.infrastructure.models import FileGuardPolicyModel
+from office.file_guard.presentation.deps import bearer_from_request, journal_login_allowed
 
 
 def test_token_rejects_short_and_wrong_secret():

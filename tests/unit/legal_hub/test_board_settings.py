@@ -8,7 +8,7 @@ from support.service_path import ensure_service_in_path
 
 def test_board_settings_normalize_columns_folders_and_filters():
     ensure_service_in_path("legal_hub")
-    from application.board_settings import normalize_columns, normalize_filter, normalize_folders
+    from office.legal_hub.application.board_settings import normalize_columns, normalize_filter, normalize_folders
 
     columns = normalize_columns({
         "custom": [
@@ -52,9 +52,9 @@ async def test_board_settings_are_stored_per_user():
     ensure_service_in_path("legal_hub")
     from httpx import ASGITransport, AsyncClient
 
-    from infrastructure.database import Base, engine
-    from presentation.api import app
-    from presentation.deps import require_user
+    from office.legal_hub.infrastructure.database import Base, engine
+    from office.legal_hub.presentation.api import app
+    from office.legal_hub.presentation.deps import require_user
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)

@@ -13,9 +13,9 @@ def env(monkeypatch):
     ensure_service_in_path("file_manager")
     from fastapi.testclient import TestClient
 
-    import presentation.monitoring_lock as lock
-    from presentation.api import app
-    from presentation.deps import Viewer, get_viewer
+    import office.file_manager.presentation.monitoring_lock as lock
+    from office.file_manager.presentation.api import app
+    from office.file_manager.presentation.deps import Viewer, get_viewer
 
     state = {"viewer": Viewer(1, "Partner P", True, False, "Bearer x"), "password": "s3cret"}
     monkeypatch.setattr(lock, "configured_password", lambda: state["password"])

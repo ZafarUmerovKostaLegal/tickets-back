@@ -16,12 +16,12 @@ def env(monkeypatch):
     ensure_service_in_path("file_manager")
     from fastapi.testclient import TestClient
 
-    import infrastructure.tt_directory as tt
-    import presentation.common as common
-    import presentation.monitoring_lock as monitoring_lock
-    from infrastructure import mirror
-    from presentation.api import app
-    from presentation.deps import Viewer, get_viewer
+    import office.file_manager.infrastructure.tt_directory as tt
+    import office.file_manager.presentation.common as common
+    import office.file_manager.presentation.monitoring_lock as monitoring_lock
+    from office.file_manager.infrastructure import mirror
+    from office.file_manager.presentation.api import app
+    from office.file_manager.presentation.deps import Viewer, get_viewer
 
     directory = tt.Directory(
         clients={"c1": tt.Client("c1", "Acme LLC", False)},
@@ -46,8 +46,8 @@ def env(monkeypatch):
 
 def test_tree_mirrors_client_matter_folders_and_files(env):
     client, mirror = env
-    from infrastructure import blobs
-    from infrastructure.database import async_session_factory
+    from office.file_manager.infrastructure import blobs
+    from office.file_manager.infrastructure.database import async_session_factory
 
     base = "/api/v1/files"
     folders = {f["name"]: f["id"] for f in client.get(f"{base}/matters/m1/browse").json()["folders"]}
@@ -92,7 +92,7 @@ def test_tree_mirrors_client_matter_folders_and_files(env):
 
 def test_safe_names_and_unique_names():
     ensure_service_in_path("file_manager")
-    from infrastructure.mirror import safe_name, unique_name
+    from office.file_manager.infrastructure.mirror import safe_name, unique_name
 
     assert safe_name('a<b>c:"d"/e\\f|g?h*.pdf') == "a_b_c__d__e_f_g_h_.pdf"
     assert safe_name("..") == "без названия"
@@ -108,8 +108,8 @@ def test_tree_is_off_and_kept_when_files_are_encrypted_unless_clearing_is_asked(
     import asyncio
     import base64
 
-    from infrastructure import mirror
-    from infrastructure.config import get_settings
+    from office.file_manager.infrastructure import mirror
+    from office.file_manager.infrastructure.config import get_settings
 
     monkeypatch.setattr(get_settings(), "mirror_dir", str(tmp_path))
     (tmp_path / "Acme LLC" / "KL-1").mkdir(parents=True)

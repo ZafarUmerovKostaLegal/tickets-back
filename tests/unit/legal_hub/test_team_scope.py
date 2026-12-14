@@ -26,14 +26,14 @@ def hub(monkeypatch):
     ensure_service_in_path("legal_hub")
     from fastapi import FastAPI
 
-    import application.task_mail as task_mail
-    import application.teams as teams
-    import presentation.routes.tasks as tasks_routes
-    from infrastructure import models  # noqa: F401
-    from infrastructure.database import Base, engine
-    from presentation.deps import require_user
-    from presentation.routes.tasks import router as tasks_router
-    from presentation.routes.teams import router as teams_router
+    import office.legal_hub.application.task_mail as task_mail
+    import office.legal_hub.application.teams as teams
+    import office.legal_hub.presentation.routes.tasks as tasks_routes
+    from office.legal_hub.infrastructure import models  # noqa: F401
+    from office.legal_hub.infrastructure.database import Base, engine
+    from office.legal_hub.presentation.deps import require_user
+    from office.legal_hub.presentation.routes.tasks import router as tasks_router
+    from office.legal_hub.presentation.routes.teams import router as teams_router
 
     async def fake_teams(user):
         return MEMBERSHIP.get(int(user["id"]), [])
@@ -254,7 +254,7 @@ def test_daily_activity_shows_what_teammates_did(hub):
 
 @pytest.fixture()
 def live_events(monkeypatch):
-    import application.live as live
+    import office.legal_hub.application.live as live
 
     events: list[tuple[set[int], dict]] = []
     monkeypatch.setattr(live, "publish", lambda user_ids, event: events.append((set(user_ids), event)))
@@ -283,9 +283,9 @@ def test_task_changes_are_pushed_live_to_the_team_only(hub, live_events):
 def test_people_who_lose_a_task_are_told_to_drop_it(hub, live_events):
     import asyncio as _asyncio
 
-    import application.live as live
-    from infrastructure.database import async_session_factory
-    from infrastructure.models import LegalHubTaskModel
+    import office.legal_hub.application.live as live
+    from office.legal_hub.infrastructure.database import async_session_factory
+    from office.legal_hub.infrastructure.models import LegalHubTaskModel
 
     task = hub.as_user(PARTNER).task("Lease memo", assigneeUserId=11)
     hub.as_user(OUTSIDER).ok("GET", "/tasks?view=team")
@@ -309,7 +309,7 @@ def test_people_who_lose_a_task_are_told_to_drop_it(hub, live_events):
 
 def test_live_url_follows_the_notification_push_url(monkeypatch):
     ensure_service_in_path("legal_hub")
-    import application.live as live
+    import office.legal_hub.application.live as live
 
     class S:
         notification_push_url = "http://gateway:1234/api/v1/notifications/system"

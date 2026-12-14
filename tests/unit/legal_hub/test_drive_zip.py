@@ -22,8 +22,8 @@ def _zip_names(content: bytes) -> list[str]:
 def _set_file(drive, file_id: str, content: bytes, *, sha: str | None = None):
     from sqlalchemy import update
 
-    from infrastructure.database import engine
-    from infrastructure.models import LegalHubDriveFileModel
+    from office.legal_hub.infrastructure.database import engine
+    from office.legal_hub.infrastructure.models import LegalHubDriveFileModel
 
     async def go():
         async with engine.begin() as conn:
@@ -70,7 +70,7 @@ def test_duplicate_names_get_numbers(drive):
 
 
 def test_rights_and_limits_are_checked_before_streaming(drive, monkeypatch):
-    import presentation.routes.drive as drive_routes
+    import office.legal_hub.presentation.routes.drive as drive_routes
 
     secret = drive.folder("Secret")
     drive.upload(secret, ("x.txt", b"x" * 2048))
@@ -88,7 +88,7 @@ def test_rights_and_limits_are_checked_before_streaming(drive, monkeypatch):
 
 
 def test_files_missing_from_storage_are_listed(drive):
-    from infrastructure import blobs
+    from office.legal_hub.infrastructure import blobs
 
     folder = drive.folder("Lost")
     listing = drive.upload(folder, ("kept.txt", b"kept"), ("gone.txt", b"this blob disappears"))
@@ -138,7 +138,7 @@ def test_memory_stays_flat_on_big_files(tmp_path):
     import tracemalloc
 
     ensure_service_in_path("legal_hub")
-    from infrastructure.zip_stream import ZipItem, stream_zip
+    from office.legal_hub.infrastructure.zip_stream import ZipItem, stream_zip
 
     big = tmp_path / "big.bin"
     with big.open("wb") as out:
@@ -177,7 +177,7 @@ def test_memory_stays_flat_on_big_files(tmp_path):
 @pytest.mark.parametrize("name", ["scan.PDF", "photo.jpg", "notes.txt"])
 def test_packed_formats_use_fast_compression(name):
     ensure_service_in_path("legal_hub")
-    from infrastructure.zip_stream import ZipItem, _info
+    from office.legal_hub.infrastructure.zip_stream import ZipItem, _info
 
     info = _info(ZipItem(name=name))
     level = getattr(info, "compress_level", None) or getattr(info, "_compresslevel", None)
@@ -186,7 +186,7 @@ def test_packed_formats_use_fast_compression(name):
 
 def test_download_cut_off_midway_is_clean(tmp_path):
     ensure_service_in_path("legal_hub")
-    from infrastructure.zip_stream import ZipItem, stream_zip
+    from office.legal_hub.infrastructure.zip_stream import ZipItem, stream_zip
 
     big = tmp_path / "big.bin"
     big.write_bytes(os.urandom(5 * 1024 * 1024))
