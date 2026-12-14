@@ -34,6 +34,7 @@ from application.package_billing import (
 from application.report_builder import _fetch_expense_report_data, _load_user_rates
 from application.report_builder import _d as dec
 from application.task_billing import is_flat_fee_task
+from application.time_rounding import invoice_hours_for_billing
 from infrastructure.models import (
     TimeEntryModel,
     TimeManagerClientTaskModel,
@@ -98,6 +99,22 @@ def _entry_duplicate_fingerprint(
             _norm_ccy(currency),
         )
     )
+
+
+def time_line_unit_amount(rate_amt: Decimal | None, src_total: Decimal, qty: Decimal) -> Decimal:
+    """Rate written to an invoice time line.
+
+    The card rate when there is one. Otherwise amount / hours, where hours are rounded to
+    0.01 exactly as the amount was priced (invoice_hours_for_billing): dividing by raw hours
+    gives a rate that is not on any card (930000 / 0.616667 = 1508107.29 instead of 1500000).
+    """
+    if rate_amt is not None and rate_amt > 0:
+        return _money4(rate_amt)
+    shown_qty = invoice_hours_for_billing(qty)
+    divisor = shown_qty if shown_qty > 0 else qty
+    if divisor <= 0:
+        return Decimal(0)
+    return _money4(src_total / divisor)
 
 
 @dataclass
@@ -340,10 +357,7 @@ async def build_partner_confirmed_invoice_preview(
                 qty = dec(e.hours)
             if qty <= 0:
                 continue
-            if rate_amt and rate_amt > 0:
-                unit_src = _money4(rate_amt)
-            else:
-                unit_src = _money4(src_total / qty)
+            unit_src = time_line_unit_amount(rate_amt, src_total, qty)
 
         conv = convert_or_same(book, src_total, project_ccy, inv_ccy, on_date)
         _record_fx(fx_used, conv)
