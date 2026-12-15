@@ -170,6 +170,7 @@ class ChatChecklistItemModel(Base):
         BigInteger, ForeignKey("chat_checklists.id", ondelete="CASCADE"), nullable=False, index=True
     )
     text: Mapped[str] = mapped_column(String(CHECKLIST_ITEM_MAX), nullable=False)
+    cipher: Mapped[str | None] = mapped_column(Text, nullable=True)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     created_by_user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -232,6 +233,89 @@ class ChatReadStateModel(Base):
     user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     last_read_message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ChatE2eCompanyKeyModel(Base):
+    """Public half of the company recovery key. The private half is never sent here."""
+
+    __tablename__ = "chat_e2e_company_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    public_key: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ChatE2eUserKeyModel(Base):
+    """Employee key pair: public key plus the private key sealed to the company key."""
+
+    __tablename__ = "chat_e2e_user_keys"
+
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    public_key: Mapped[str] = mapped_column(Text, nullable=False)
+    escrow: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ChatE2eBackupModel(Base):
+    """Private key sealed with the recovery code. Append-only, the newest row is in use."""
+
+    __tablename__ = "chat_e2e_backups"
+
+    id: Mapped[int] = mapped_column(_AUTO_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    backup: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ChatE2eDeviceRequestModel(Base):
+    """A new device asking for the employee's key, answered by one of their own devices.
+
+    The key passes through sealed. Both sides first commit to random values, so the number the
+    employee compares would differ if the server had replaced the requesting device's key.
+    """
+
+    __tablename__ = "chat_e2e_device_requests"
+
+    id: Mapped[int] = mapped_column(_AUTO_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    label: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    commitment: Mapped[str] = mapped_column(String(64), nullable=False)
+    helper_nonce: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    request_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    request_nonce: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sealed: Mapped[str | None] = mapped_column(Text, nullable=True)
+    declined: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ChatE2eEpochModel(Base):
+    """Generation of a room key. A room with at least one row accepts only ciphertext."""
+
+    __tablename__ = "chat_e2e_epochs"
+
+    room_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("chat_rooms.id", ondelete="CASCADE"), primary_key=True
+    )
+    epoch: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    created_by_user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ChatE2eRoomKeyModel(Base):
+    """Room key of one epoch sealed to one employee by another."""
+
+    __tablename__ = "chat_e2e_room_keys"
+
+    room_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("chat_rooms.id", ondelete="CASCADE"), primary_key=True
+    )
+    epoch: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, index=True)
+    sender_user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    wrapped: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 _SANTA_ID = BigInteger().with_variant(Integer, "sqlite")

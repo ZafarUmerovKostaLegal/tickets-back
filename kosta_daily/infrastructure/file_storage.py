@@ -27,10 +27,11 @@ def save_chat_file(
     message_id: int,
     original_filename: str,
     content: bytes,
+    size_allowance: int = 0,
 ) -> tuple[str, int]:
     if not content:
         raise ValueError("Empty file")
-    if len(content) > _max_bytes():
+    if len(content) > _max_bytes() + size_allowance:
         mb = _max_bytes() // (1024 * 1024)
         raise ValueError(f"File size exceeds {mb}MB")
     blocked = blocked_upload_extension(original_filename)

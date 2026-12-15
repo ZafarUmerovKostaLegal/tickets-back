@@ -12,6 +12,7 @@ from infrastructure.realtime_push import push_chat_event
 from infrastructure.web_push import queue_chat_browser_push
 from infrastructure.repositories import ChatRepository
 from presentation.dependencies import get_current_user_id
+from presentation.e2e_guard import room_requires_cipher
 from presentation.schemas import (
     CreatePollBody,
     MessageOut,
@@ -64,6 +65,7 @@ async def create_poll(
         parent = await repo.get_message_in_room(reply_id, room_id)
         if not parent:
             raise HTTPException(status_code=400, detail="Reply target message not found in this room")
+    encrypted = await room_requires_cipher(session, room_id, [body.cipher])
     result = await repo.create_poll_message(
         user_id,
         room_id,
@@ -75,6 +77,7 @@ async def create_poll(
         correct_option_index=body.correct_option_index,
         explanation=body.explanation,
         reply_to_message_id=reply_id,
+        cipher=body.cipher if encrypted else None,
     )
     if not result:
         raise HTTPException(status_code=400, detail="Cannot create poll")
@@ -92,8 +95,8 @@ async def create_poll(
         session,
         room_id=room_id,
         author_user_id=user_id,
-        body=body.question,
-        message_kind=body.kind if getattr(body, "kind", None) else "poll",
+        body="" if encrypted else body.question,
+        message_kind="text" if encrypted else (body.kind or "poll"),
     )
     return out
 

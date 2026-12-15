@@ -1,4 +1,4 @@
-"""ZIP archives attached to a task: unpacked into separate files when that is reasonable, kept whole otherwise."""
+"""Archives (ZIP, RAR, 7z, TAR, GZ) attached to a task: unpacked into separate files when that is reasonable, kept whole otherwise."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import mimetypes
 import posixpath
 import zipfile
 from dataclasses import dataclass, field
+
+from backend_common.archive_convert import ArchiveProblem, archive_format, to_zip
 
 MAX_FILE_BYTES = 15 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
@@ -84,14 +86,19 @@ def _kept_whole(name: str, content: bytes, content_type: str, reason: str) -> Ex
 
 def expand_upload(name: str, content: bytes, content_type: str, *, unpack: bool) -> Expanded:
     """One uploaded file → the files to store. Raises UploadRejected with a message for the user."""
-    if not (unpack and is_zip(name, content)):
+    other_format = archive_format(name, content[:16]) is not None
+    if not (unpack and (other_format or is_zip(name, content))):
         if len(content) > MAX_FILE_BYTES:
             raise UploadRejected(f"Файл «{name}» больше 15 МБ")
         return Expanded(parts=[Part(name, content, content_type)])
     if len(content) > MAX_ARCHIVE_BYTES:
         raise UploadRejected(f"Архив «{name}» больше 50 МБ")
     try:
-        archive = zipfile.ZipFile(io.BytesIO(content))
+        packed = to_zip(name, content) if other_format else content
+    except ArchiveProblem as exc:
+        return _kept_whole(name, content, content_type, str(exc))
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(packed))
         entries = [(info, _entry_name(info)) for info in archive.infolist()]
     except (zipfile.BadZipFile, OSError, ValueError):
         return _kept_whole(name, content, content_type, "архив повреждён и не распакован")

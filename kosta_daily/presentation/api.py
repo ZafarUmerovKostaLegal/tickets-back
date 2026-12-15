@@ -13,6 +13,7 @@ from infrastructure.schema_patches import REGISTERED_CHAT_SCHEMA_PATCHES
 from presentation.routes import (
     attachments_routes,
     checklists_routes,
+    e2e_routes,
     health,
     messages_routes,
     pins_routes,
@@ -109,6 +110,7 @@ app.include_router(messages_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(polls_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(pins_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(checklists_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
+app.include_router(e2e_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(push_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(attachments_routes.router, prefix=KOSTA_DAILY_API_PREFIX)
 app.include_router(retention_routes.router, prefix=KOSTA_DAILY_API_PREFIX)

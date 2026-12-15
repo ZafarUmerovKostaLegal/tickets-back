@@ -238,6 +238,10 @@ async def apply_chat_device_tokens_table(conn: AsyncConnection) -> None:
     )
 
 
+async def apply_chat_checklist_item_cipher_column(conn: AsyncConnection) -> None:
+    await conn.execute(text("ALTER TABLE chat_checklist_items ADD COLUMN IF NOT EXISTS cipher TEXT NULL"))
+
+
 REGISTERED_CHAT_SCHEMA_PATCHES: list[tuple[str, PatchFn]] = [
     ("chat_reply_and_kind_columns", apply_chat_reply_and_kind_columns),
     ("chat_reactions_table", apply_chat_reactions_table),
@@ -247,4 +251,5 @@ REGISTERED_CHAT_SCHEMA_PATCHES: list[tuple[str, PatchFn]] = [
     ("chat_push_subscriptions_table", apply_chat_push_subscriptions_table),
     ("chat_member_mute_column", apply_chat_member_mute_column),
     ("chat_device_tokens_table", apply_chat_device_tokens_table),
+    ("chat_checklist_item_cipher_column", apply_chat_checklist_item_cipher_column),
 ]

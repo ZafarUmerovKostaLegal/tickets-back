@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from application.chat_cipher import CIPHER_FILE_OVERHEAD, CIPHER_MAX_LENGTH, ENCRYPTED_FILE_NAME, ENCRYPTED_FILE_TYPE
 from infrastructure.config import get_settings
 from infrastructure.database import get_session
 from infrastructure.file_storage import save_chat_file
@@ -14,6 +15,7 @@ from infrastructure.realtime_push import push_chat_event
 from infrastructure.web_push import queue_chat_browser_push
 from infrastructure.repositories import MUTE_FOREVER, ChatRepository
 from presentation.dependencies import get_current_user_id
+from presentation.e2e_guard import check_plain_length, room_requires_cipher
 from presentation.schemas import (
     AddRoomMembersBody,
     PatchGroupRoomBody,
@@ -334,12 +336,9 @@ async def post_message(
     user_id: Annotated[int, Depends(get_current_user_id)],
     session: AsyncSession = Depends(get_session),
 ):
-    settings = get_settings()
     text = body.body.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Message body is empty")
-    if len(text) > settings.max_message_length:
-        raise HTTPException(status_code=400, detail="Message too long")
     repo = ChatRepository(session)
     if await repo.is_member(user_id, room_id) is None:
         raise HTTPException(status_code=404, detail="Room not found")
@@ -350,6 +349,9 @@ async def post_message(
         parent = await repo.get_message_in_room(reply_id, room_id)
         if not parent:
             raise HTTPException(status_code=400, detail="Reply target message not found in this room")
+    encrypted = await room_requires_cipher(session, room_id, [text])
+    if not encrypted:
+        check_plain_length(text)
     msg = await repo.create_message(user_id, room_id, text, reply_to_message_id=reply_id)
     if not msg:
         raise HTTPException(status_code=404, detail="Room not found")
@@ -366,7 +368,7 @@ async def post_message(
         session,
         room_id=room_id,
         author_user_id=user_id,
-        body=text,
+        body="" if encrypted else text,
         message_kind="text",
     )
     return out
@@ -383,12 +385,11 @@ async def post_message_with_file(
 ):
     settings = get_settings()
     text = (body or "").strip()
-    if len(text) > settings.max_message_length:
-        raise HTTPException(status_code=400, detail="Message too long")
+    check_plain_length(text, CIPHER_MAX_LENGTH)
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Empty file")
-    if len(content) > settings.max_file_bytes:
+    if len(content) > settings.max_file_bytes + CIPHER_FILE_OVERHEAD:
         mb = settings.max_file_bytes // (1024 * 1024)
         raise HTTPException(status_code=413, detail=f"File size exceeds {mb}MB")
 
@@ -402,6 +403,12 @@ async def post_message_with_file(
         parent = await repo.get_message_in_room(reply_id, room_id)
         if not parent:
             raise HTTPException(status_code=400, detail="Reply target message not found in this room")
+    encrypted = await room_requires_cipher(session, room_id, [text])
+    if not encrypted:
+        check_plain_length(text)
+    # The real name and type of an encrypted file travel inside the message body.
+    file_name = ENCRYPTED_FILE_NAME if encrypted else (file.filename or "file")
+    content_type = ENCRYPTED_FILE_TYPE if encrypted else (file.content_type or "application/octet-stream")
     msg = await repo.create_message(user_id, room_id, text, reply_to_message_id=reply_id)
     if not msg:
         raise HTTPException(status_code=404, detail="Room not found")
@@ -409,15 +416,16 @@ async def post_message_with_file(
         storage_key, size = save_chat_file(
             room_id=room_id,
             message_id=msg.id,
-            original_filename=file.filename or "file",
+            original_filename=file_name,
             content=content,
+            size_allowance=CIPHER_FILE_OVERHEAD if encrypted else 0,
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     att = await repo.add_message_attachment(
         message_id=msg.id,
-        file_name=file.filename or "file",
-        content_type=file.content_type or "application/octet-stream",
+        file_name=file_name,
+        content_type=content_type,
         size_bytes=size,
         storage_key=storage_key,
     )
@@ -434,10 +442,10 @@ async def post_message_with_file(
         session,
         room_id=room_id,
         author_user_id=user_id,
-        body=text,
+        body="" if encrypted else text,
         message_kind="text",
-        has_file=True,
-        content_type=file.content_type,
+        has_file=not encrypted,
+        content_type=content_type,
     )
     return out
 

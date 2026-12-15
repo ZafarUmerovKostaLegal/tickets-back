@@ -5,6 +5,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from application.chat_cipher import CIPHER_MAX_LENGTH, split_body
 from infrastructure.models import (
     KOSTA_DAILY_SLUG,
     MESSAGE_KIND_POLL,
@@ -40,6 +41,7 @@ class ReplyToOut(BaseModel):
     message_id: int = Field(..., alias="messageId")
     author_user_id: int = Field(..., alias="authorUserId")
     body: str = ""
+    cipher: str | None = None
     is_deleted: bool = Field(False, alias="isDeleted")
 
 
@@ -73,6 +75,7 @@ class ChecklistTaskOut(BaseModel):
 
     id: int
     text: str
+    cipher: str | None = None
     completed_by_user_id: int | None = Field(None, alias="completedByUserId")
     completed_by_me: bool = Field(False, alias="completedByMe")
 
@@ -98,6 +101,7 @@ class CreateChecklistBody(BaseModel):
     tasks: list[str] = Field(..., min_length=1, max_length=30)
     others_can_complete: bool = Field(False, alias="othersCanComplete")
     others_can_append: bool = Field(False, alias="othersCanAppend")
+    cipher: str | None = Field(None, max_length=CIPHER_MAX_LENGTH)
 
     @field_validator("tasks")
     @classmethod
@@ -113,6 +117,7 @@ class PinnedMessageOut(BaseModel):
 
     message_id: int = Field(..., alias="messageId")
     preview: str
+    cipher: str | None = None
     message_kind: str = Field("text", alias="messageKind")
     author_user_id: int = Field(..., alias="authorUserId")
     pinned_at: datetime = Field(..., alias="pinnedAt")
@@ -134,7 +139,7 @@ class PinMessageBody(BaseModel):
 class AppendChecklistTaskBody(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    text: str = Field(..., min_length=1, max_length=200)
+    text: str = Field(..., min_length=1, max_length=CIPHER_MAX_LENGTH)
 
 
 class MessageOut(BaseModel):
@@ -145,6 +150,7 @@ class MessageOut(BaseModel):
     author_user_id: int = Field(..., alias="authorUserId")
     message_kind: str = Field("text", alias="messageKind")
     body: str
+    cipher: str | None = None
     created_at: datetime = Field(..., alias="createdAt")
     edited_at: datetime | None = Field(None, alias="editedAt")
     is_deleted: bool = Field(False, alias="isDeleted")
@@ -177,6 +183,7 @@ class RoomOut(BaseModel):
     is_company_channel: bool = Field(False, alias="isCompanyChannel")
     is_channel: bool = Field(False, alias="isChannel")
     can_post: bool = Field(True, alias="canPost")
+    encrypted: bool = False
 
 
 class RoomsListOut(BaseModel):
@@ -201,12 +208,12 @@ class ToggleReactionBody(BaseModel):
 class PostMessageBody(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    body: str = Field(..., min_length=1, max_length=4000)
+    body: str = Field(..., min_length=1, max_length=CIPHER_MAX_LENGTH)
     reply_to_message_id: int | None = Field(None, alias="replyToMessageId")
 
 
 class PatchMessageBody(BaseModel):
-    body: str = Field(..., min_length=1, max_length=4000)
+    body: str = Field(..., min_length=1, max_length=CIPHER_MAX_LENGTH)
 
 
 class MarkReadBody(BaseModel):
@@ -241,6 +248,7 @@ class CreatePollBody(BaseModel):
     correct_option_index: int | None = Field(None, alias="correctOptionIndex")
     explanation: str | None = Field(None, max_length=1000)
     reply_to_message_id: int | None = Field(None, alias="replyToMessageId")
+    cipher: str | None = Field(None, max_length=CIPHER_MAX_LENGTH)
 
     @field_validator("options")
     @classmethod
@@ -291,13 +299,14 @@ def attachment_to_out(att) -> AttachmentOut:
 
 def reply_to_out(msg) -> ReplyToOut:
     deleted = msg.deleted_at is not None
-    body = "" if deleted else (msg.body or "")
+    body, cipher = ("", None) if deleted else split_body(msg.body)
     if len(body) > 500:
         body = body[:497] + "…"
     return ReplyToOut(
         message_id=msg.id,
         author_user_id=msg.author_user_id,
         body=body,
+        cipher=cipher,
         is_deleted=deleted,
     )
 
@@ -362,7 +371,7 @@ def poll_to_out(poll, votes: list, *, viewer_id: int | None = None) -> PollOut:
 
 def pin_preview(msg) -> str:
     kind = getattr(msg, "message_kind", None) or "text"
-    body = (msg.body or "").replace("\n", " ").strip()
+    body = split_body(msg.body)[0].replace("\n", " ").strip()
     if not body:
         if kind == "checklist":
             body = "Чеклист"
@@ -383,6 +392,7 @@ def pins_to_out(rows, *, can_pin: bool) -> PinsListOut:
             PinnedMessageOut(
                 message_id=msg.id,
                 preview=pin_preview(msg),
+                cipher=split_body(msg.body)[1],
                 message_kind=getattr(msg, "message_kind", None) or "text",
                 author_user_id=msg.author_user_id,
                 pinned_at=pin.pinned_at,
@@ -415,6 +425,7 @@ def checklist_to_out(
         tasks.append(ChecklistTaskOut(
             id=item.id,
             text=item.text,
+            cipher=item.cipher,
             completed_by_user_id=completed_by,
             completed_by_me=viewer is not None and completed_by == viewer,
         ))
@@ -459,12 +470,14 @@ def message_to_out(
             viewer_id=viewer_id,
         )
     kind = getattr(msg, "message_kind", None) or "text"
+    body, cipher = ("", None) if deleted else split_body(msg.body)
     return MessageOut(
         id=msg.id,
         room_id=msg.room_id,
         author_user_id=msg.author_user_id,
         message_kind=kind,
-        body=msg.body if not deleted else "",
+        body=body,
+        cipher=cipher,
         created_at=msg.created_at,
         edited_at=msg.edited_at,
         is_deleted=deleted,
@@ -555,4 +568,5 @@ def room_to_out(row, *, polls_by_msg: dict | None = None, votes_by_poll: dict | 
         is_company_channel=room.slug == KOSTA_DAILY_SLUG,
         is_channel=is_channel,
         can_post=_room_can_post(room, row.member_role),
+        encrypted=row.encrypted,
     )

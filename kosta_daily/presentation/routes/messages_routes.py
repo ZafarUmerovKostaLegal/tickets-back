@@ -6,12 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select as _sql_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from infrastructure.config import get_settings
 from infrastructure.database import get_session
 from infrastructure.models import ChatMessageModel
 from infrastructure.realtime_push import push_chat_event
 from infrastructure.repositories import ChatRepository
 from presentation.dependencies import get_current_user_id
+from presentation.e2e_guard import check_plain_length, room_requires_cipher
 from presentation.routes.pins_routes import _push_pins
 from presentation.schemas import (
     MessageOut,
@@ -32,16 +32,16 @@ async def patch_message(
     user_id: Annotated[int, Depends(get_current_user_id)],
     session: AsyncSession = Depends(get_session),
 ):
-    settings = get_settings()
     text = body.body.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Message body is empty")
-    if len(text) > settings.max_message_length:
-        raise HTTPException(status_code=400, detail="Message too long")
     repo = ChatRepository(session)
     msg = await repo.edit_message(user_id, message_id, text)
     if not msg:
         raise HTTPException(status_code=404, detail="Message not found")
+    # Nothing is written until commit, so a refused edit leaves the message as it was.
+    if not await room_requires_cipher(session, msg.room_id, [text]):
+        check_plain_length(text)
     atts_by_msg = await repo.attachments_for_message_ids([msg.id])
     out = message_to_out(msg, atts_by_msg.get(msg.id))
     recipients = await repo.member_user_ids(msg.room_id)

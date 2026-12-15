@@ -3,3 +3,5 @@
 -r call_schedule/requirements.txt
 -r expenses/requirements.txt
 -r auth/requirements.txt
+py7zr==1.1.4
+unrar2-cffi==0.5.0

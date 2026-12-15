@@ -1,21 +1,25 @@
 from __future__ import annotations
 
 import asyncio
+import io
 from datetime import date, datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 
+from backend_common.archive_convert import ArchiveProblem, to_zip
+from backend_common.archive_view import list_zip
 from backend_common.jobs import defer
 from backend_common.media_response import stored_file_headers
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer as defer_column
+from starlette.concurrency import run_in_threadpool
 
 from office.legal_hub.application import live
-from office.legal_hub.application.archives import UploadRejected, expand_upload
+from office.legal_hub.application.archives import UploadRejected, expand_upload, is_zip
 from office.legal_hub.application.task_mail import public_actor
 from office.legal_hub.application.views import TASK_PRIORITIES, TASK_STATUSES, TASK_VIEWS, task_in_view
 from office.legal_hub.infrastructure.database import get_session
@@ -31,6 +35,7 @@ from office.legal_hub.infrastructure.models import (
 )
 from office.legal_hub.application.teams import TeamScope
 from office.legal_hub.presentation.deps import require_user
+from office.legal_hub.presentation.routes.drive_preview import entry_response
 from office.legal_hub.presentation.routes.teams import in_scope, scope_or_503, scoped_tasks
 
 router = APIRouter(tags=["legal-hub"])
@@ -868,7 +873,9 @@ async def add_files(
             continue
         name = (upload.filename or "file").strip()[:300] or "file"
         try:
-            expanded = expand_upload(name, content, upload.content_type or "application/octet-stream", unpack=unpack)
+            expanded = await run_in_threadpool(
+                expand_upload, name, content, upload.content_type or "application/octet-stream", unpack=unpack
+            )
         except UploadRejected as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if expanded.archive:
@@ -925,6 +932,48 @@ async def download_file(
         raise HTTPException(status_code=404, detail="Файл не найден")
     media, headers = stored_file_headers(item.name, item.content_type, inline=False)
     return Response(content=item.content, media_type=media, headers=headers)
+
+
+async def _task_archive(session: AsyncSession, task_id: str, file_id: str, user: dict) -> bytes:
+    """The attached archive as ZIP bytes, whatever its own format is."""
+    await _task_or_404(session, task_id, user)
+    item = await session.get(LegalHubTaskFileModel, file_id)
+    if item is None or item.task_id != task_id:
+        raise HTTPException(status_code=404, detail="Файл не найден")
+    content = item.content or b""
+    if is_zip(item.name, content):
+        return content
+    return await run_in_threadpool(to_zip, item.name, content)
+
+
+@router.get("/tasks/{task_id}/files/{file_id}/archive")
+async def task_archive(
+    task_id: str,
+    file_id: str,
+    session: AsyncSession = Depends(get_session),
+    user: dict = Depends(require_user),
+):
+    try:
+        content = await _task_archive(session, task_id, file_id, user)
+    except ArchiveProblem as exc:
+        reason = str(exc)
+        return {"supported": False, "reason": reason[:1].upper() + reason[1:]}
+    return await run_in_threadpool(list_zip, io.BytesIO(content))
+
+
+@router.get("/tasks/{task_id}/files/{file_id}/archive/{index}")
+async def task_archive_entry(
+    task_id: str,
+    file_id: str,
+    index: int,
+    session: AsyncSession = Depends(get_session),
+    user: dict = Depends(require_user),
+):
+    try:
+        content = await _task_archive(session, task_id, file_id, user)
+    except ArchiveProblem as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return await entry_response(lambda: io.BytesIO(content), index, inline=False)
 
 
 @router.delete("/tasks/{task_id}/files/{file_id}")

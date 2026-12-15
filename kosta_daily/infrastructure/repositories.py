@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from application.chat_cipher import ENCRYPTED_STUB
 from infrastructure.models import (
     KOSTA_DAILY_SLUG,
     MEMBER_ROLE_ADMIN,
@@ -31,6 +32,7 @@ from infrastructure.models import (
     ChatMessageModel,
     ChatPinnedMessageModel,
     ChatDeviceTokenModel,
+    ChatE2eEpochModel,
     ChatPushSubscriptionModel,
     ChatMessageReactionModel,
     ChatPollModel,
@@ -52,6 +54,7 @@ class RoomListRow:
     last_message: ChatMessageModel | None
     unread_count: int
     muted_until: datetime | None = None
+    encrypted: bool = False
 
 
 MUTE_FOREVER = datetime(2100, 1, 1, tzinfo=timezone.utc)
@@ -131,6 +134,7 @@ class ChatRepository:
             .where(ChatRoomMemberModel.user_id == user_id)
             .order_by(ChatRoomModel.room_type.asc(), ChatRoomModel.id.asc())
         )
+        encrypted = await self._encrypted_room_ids(user_id)
         rows: list[RoomListRow] = []
         for room, role, muted_until in r.all():
             last_msg = await self._last_message(room.id)
@@ -142,6 +146,7 @@ class ChatRepository:
                     last_message=last_msg,
                     unread_count=unread,
                     muted_until=muted_until if mute_active(muted_until) else None,
+                    encrypted=room.id in encrypted,
                 )
             )
         def _sort_key(x: RoomListRow) -> tuple:
@@ -158,6 +163,15 @@ class ChatRepository:
 
         rows.sort(key=_sort_key)
         return rows
+
+    async def _encrypted_room_ids(self, user_id: int) -> set[int]:
+        r = await self._session.execute(
+            select(ChatE2eEpochModel.room_id)
+            .join(ChatRoomMemberModel, ChatRoomMemberModel.room_id == ChatE2eEpochModel.room_id)
+            .where(ChatRoomMemberModel.user_id == user_id)
+            .distinct()
+        )
+        return {int(x) for x in r.scalars().all()}
 
     async def can_user_post(self, user_id: int, room_id: int) -> bool:
         member = await self.is_member(user_id, room_id)
@@ -846,7 +860,9 @@ class ChatRepository:
         correct_option_index: int | None = None,
         explanation: str | None = None,
         reply_to_message_id: int | None = None,
+        cipher: str | None = None,
     ) -> tuple[ChatMessageModel, ChatPollModel] | None:
+        """With a cipher the text lives only inside it; the poll row keeps numbered stubs."""
         if not await self.can_user_post(user_id, room_id):
             return None
         msg_kind = MESSAGE_KIND_QUIZ if kind == POLL_KIND_QUIZ else MESSAGE_KIND_POLL
@@ -854,7 +870,10 @@ class ChatRepository:
             if correct_option_index is None or correct_option_index < 0 or correct_option_index >= len(options):
                 return None
             allows_multiple = False
-        body = question.strip()[:4000]
+        if cipher is not None:
+            question, explanation = ENCRYPTED_STUB, None
+            options = [str(i + 1) for i in range(len(options))]
+        body = cipher or question.strip()[:4000]
         msg = await self.create_message(
             user_id,
             room_id,
@@ -1016,9 +1035,12 @@ class ChatRepository:
         tasks: list[str],
         others_can_complete: bool,
         others_can_append: bool,
+        cipher: str | None = None,
     ) -> tuple[ChatMessageModel, ChatChecklistModel] | None:
-        cleaned_title = title.strip()[:CHECKLIST_TITLE_MAX]
-        cleaned_tasks = [t.strip()[:CHECKLIST_ITEM_MAX] for t in tasks if t and t.strip()]
+        """With a cipher the title lives only inside it and every task is ciphertext too."""
+        encrypted = cipher is not None
+        cleaned_title = ENCRYPTED_STUB if encrypted else title.strip()[:CHECKLIST_TITLE_MAX]
+        cleaned_tasks = list(tasks) if encrypted else [t.strip()[:CHECKLIST_ITEM_MAX] for t in tasks if t and t.strip()]
         if not cleaned_title or not cleaned_tasks or len(cleaned_tasks) > CHECKLIST_ITEMS_MAX:
             return None
         if await self._checklist_room_allowed(user_id, room_id) is None:
@@ -1026,7 +1048,7 @@ class ChatRepository:
         msg = await self.create_message(
             user_id,
             room_id,
-            cleaned_title,
+            cipher or cleaned_title,
             message_kind=MESSAGE_KIND_CHECKLIST,
         )
         if not msg:
@@ -1045,7 +1067,8 @@ class ChatRepository:
             self._session.add(
                 ChatChecklistItemModel(
                     checklist_id=checklist.id,
-                    text=text_value,
+                    text=ENCRYPTED_STUB if encrypted else text_value,
+                    cipher=text_value if encrypted else None,
                     position=index,
                     created_by_user_id=user_id,
                     created_at=now,
@@ -1108,8 +1131,10 @@ class ChatRepository:
         user_id: int,
         checklist_id: int,
         text_value: str,
+        *,
+        encrypted: bool = False,
     ) -> ChatMessageModel | None:
-        cleaned = text_value.strip()[:CHECKLIST_ITEM_MAX]
+        cleaned = text_value if encrypted else text_value.strip()[:CHECKLIST_ITEM_MAX]
         if not cleaned:
             return None
         checklist = await self.get_checklist(checklist_id)
@@ -1141,7 +1166,8 @@ class ChatRepository:
         self._session.add(
             ChatChecklistItemModel(
                 checklist_id=checklist_id,
-                text=cleaned,
+                text=ENCRYPTED_STUB if encrypted else cleaned,
+                cipher=cleaned if encrypted else None,
                 position=position,
                 created_by_user_id=user_id,
                 created_at=_utc_now(),

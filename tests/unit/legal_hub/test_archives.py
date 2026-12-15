@@ -1,4 +1,6 @@
+import base64
 import io
+import tarfile
 import zipfile
 
 import pytest
@@ -65,3 +67,78 @@ def test_big_archive_too_many_files_is_rejected_with_reason():
     content = make_zip(entries)
     with pytest.raises(UploadRejected, match="файлов"):
         expand_upload("huge.zip", content, "application/zip", unpack=True)
+
+
+# Made with WinRAR: "b.txt" and "Папка/Договор.txt"; the second one has encrypted file names.
+RAR = base64.b64decode((
+    "UmFyIRoHAQAzkrXlCgEFBgAFAQGAgADv7LTOIQIDC4EABIEAIPnvvnGAAAAFYi50eHQKAwLamoWmXozdAWLcAUGdOQIDC44ABI4A"
+    "ICn0sf+AAAAd0J/QsNC/0LrQsC/QlNC+0LPQvtCy0L7RgC50eHQKAwLamoWmXozdAdC00L7Qs9C+0LLQvtGACEnTBCQCAwsABQAQ"
+    "AAAAAIAAAArQn9Cw0L/QutCwCgMCxW6Fpl6M3QEdd1ZRAwUEAA=="
+))
+LOCKED_RAR = base64.b64decode((
+    "UmFyIRoHAQDuBCJtIQQAAAEPK7ex8jB8cWTQumv45ZdI5OO2kwKmmNjBgUceJ3cmFKYPhvKLf0fhF/gGTj1S1HMqcxywJO0YmI64"
+    "rxnaBAugTg30iq8jmNiyphJYCboCbLjdUmf4sTtR2sNxJAeQG4vfW+V7rwZYBW1gx6R1RHFjl4uy93j9Jrr7RmQKdcTSLfrjoFTf"
+    "haDXmQXMG0aEFP4zaSzE8A9MugzJxT1F0BunI+jxGl1tOIkkltQW696GVoaJ606vuYI0KliZJpWRYSesX4RbM5ojVlqmjuIsYfYS"
+    "ZpyJ590+jXK64/ihbw=="
+))
+
+
+def make_7z(entries: dict[str, bytes], password: str | None = None) -> bytes:
+    py7zr = pytest.importorskip("py7zr")
+    buf = io.BytesIO()
+    with py7zr.SevenZipFile(buf, "w", password=password) as archive:
+        for name, data in entries.items():
+            archive.writestr(data, name)
+    return buf.getvalue()
+
+
+def make_tar_gz(entries: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as archive:
+        for name, data in entries.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+        link = tarfile.TarInfo("link")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        archive.addfile(link)
+    return buf.getvalue()
+
+
+def unpacked(name: str, content: bytes) -> dict[str, bytes]:
+    out = expand_upload(name, content, "application/octet-stream", unpack=True)
+    assert out.unpacked == len(out.parts) and not out.kept_whole and not out.skipped
+    return {part.name: part.content for part in out.parts}
+
+
+def test_rar_7z_and_tar_are_unpacked_like_zip():
+    pytest.importorskip("unrar.cffi")
+    files = {"b.txt": b"b", "Договор.txt": "договор".encode()}
+    assert unpacked("Downloads.rar", RAR) == files
+    nested = {"b.txt": files["b.txt"], "Папка/Договор.txt": files["Договор.txt"]}
+    assert unpacked("a.7z", make_7z(nested)) == files
+    assert unpacked("a.tar.gz", make_tar_gz(nested)) == files
+
+
+def test_an_archive_that_cannot_be_read_completely_is_kept_whole():
+    pytest.importorskip("unrar.cffi")
+    cases = {
+        "cut.rar": (RAR[:-60], "повреждён"),
+        "locked.rar": (LOCKED_RAR, "паролем"),
+        "locked.7z": (make_7z({"a.txt": b"a"}, password="x"), "паролем"),
+        "cut.7z": (make_7z({"a.txt": b"a" * 100})[:-20], "повреждён"),
+        "cut.tar.gz": (make_tar_gz({"a.txt": b"a" * 100})[:60], "повреждён"),
+    }
+    for name, (content, reason) in cases.items():
+        out = expand_upload(name, content, "application/octet-stream", unpack=True)
+        assert [(part.name, part.content) for part in out.parts] == [(name, content)], name
+        assert reason in out.kept_whole, name
+
+
+def test_unpacking_stops_at_the_size_limit(monkeypatch):
+    from backend_common import archive_convert
+
+    target = zipfile.ZipFile(io.BytesIO(), "w")
+    monkeypatch.setattr(archive_convert, "MAX_UNPACKED_BYTES", 10)
+    with pytest.raises(archive_convert.ArchiveProblem, match="200 МБ"):
+        archive_convert._Writer(target).add("bomb", None, lambda write: [write(b"x" * 6) for _ in range(5)])

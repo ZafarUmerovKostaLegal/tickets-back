@@ -385,3 +385,30 @@ def test_zip_upload_is_unpacked_into_task_files(hub):
     assert detail["archives"] == [{"name": "pack.zip", "unpacked": 2, "keptWhole": "", "skipped": []}]
     whole = hub.ok("POST", f"/tasks/{task['id']}/files", files={"files": ("pack.zip", buf.getvalue(), "application/zip")})
     assert "pack.zip" in [f["name"] for f in whole["files"]] and "archives" not in whole
+
+
+def test_attached_archives_can_be_looked_into(hub):
+    import io
+    import tarfile
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as archive:
+        info = tarfile.TarInfo("docs/a.txt")
+        info.size = 5
+        archive.addfile(info, io.BytesIO(b"alpha"))
+    task = hub.as_user(PARTNER).task("Archive view", assigneeUserId=12, projectLabel="Falcon")
+    path = f"/tasks/{task['id']}/files"
+
+    def attach(name, content):
+        files = hub.ok("POST", path, files={"files": (name, content, "application/octet-stream")})["files"]
+        return next(f["id"] for f in files if f["name"] == name)
+
+    good, broken = attach("a.tar.gz", buf.getvalue()), attach("b.tar.gz", b"\x1f\x8bnothing")
+    listing = hub.ok("GET", f"{path}/{good}/archive")
+    assert [(e["path"], e["size"]) for e in listing["entries"]] == [("docs/a.txt", 5)]
+    assert hub.call("GET", f"{path}/{good}/archive/0").content == b"alpha"
+    assert hub.call("GET", f"{path}/{good}/archive/7").status_code == 404
+    assert hub.ok("GET", f"{path}/{broken}/archive") == {"supported": False, "reason": "Архив повреждён"}
+    hub.as_user(OUTSIDER)
+    assert hub.call("GET", f"{path}/{good}/archive").status_code == 404
+    assert hub.call("GET", f"{path}/{good}/archive/0").status_code == 404
