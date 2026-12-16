@@ -9,7 +9,7 @@ from support.service_path import ensure_service_in_path
 
 ensure_service_in_path("legal_hub")
 
-from office.legal_hub.application.archives import MAX_ARCHIVE_FILES, UploadRejected, expand_upload  # noqa: E402
+from office.legal_hub.application.archives import MAX_ARCHIVE_FILES, UploadRejected, expand_upload 
 
 
 def make_zip(entries: dict[str, bytes], *, cp866: bool = False) -> bytes:

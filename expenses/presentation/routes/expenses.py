@@ -22,6 +22,7 @@ from application.company_expense_access import (
 from application.expense_service import (
     calc_equivalent,
     is_auto_paid_author,
+    is_auto_paid_expense,
     is_client_expense,
     is_employee_personal_funds_payout,
     is_partner_expense,
@@ -300,7 +301,7 @@ async def _auto_pay_open_expenses(
     session: AsyncSession,
     authorization: Optional[str],
 ) -> tuple[int, int]:
-    """Pay open expenses of the auto-paid authors. Client expenses stay on the normal approval path."""
+    """Pay open corporate-card expenses of the auto-paid authors. The rest stay on the normal approval path."""
     restored = 0
     now = _utc_now()
     sync_actor = 0
@@ -358,7 +359,7 @@ async def _auto_pay_open_expenses(
             _auto_paid_author_ids[uid] = is_auto_paid_author(profile.get("display_name"))
     paid = 0
     for row in rows:
-        if row.status not in _AUTO_PAID_FROM or is_client_expense(row.expense_type):
+        if row.status not in _AUTO_PAID_FROM or not is_auto_paid_expense(row.expense_type, row.payment_method):
             continue
         if _returned_from_paid(row) or _latest_paid_event(row) is not None:
             continue
@@ -1048,7 +1049,7 @@ async def submit_expense(
     prev = row.status
     now = _utc_now()
     uid_submit = int(user["id"])
-    if is_auto_paid_author(user.get("display_name")) and not is_client_expense(row.expense_type):
+    if is_auto_paid_author(user.get("display_name")) and is_auto_paid_expense(row.expense_type, row.payment_method):
         _apply_auto_paid(row, uid_submit, now)
         await repo.add_status_history(
             expense_request_id=row.id,

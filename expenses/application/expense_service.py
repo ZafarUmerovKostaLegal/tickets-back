@@ -92,10 +92,15 @@ _AUTO_PAID_AUTHOR_TOKENS = (
 
 
 def is_auto_paid_author(display_name: str | None) -> bool:
-    """These authors skip approval, except for a client expense."""
+    """Authors whose requests may skip approval; which requests do is decided by is_auto_paid_expense."""
     raw = (display_name or "").strip().lower().replace("ё", "е")
     tokens = {part.strip(".,") for part in raw.split() if part.strip(".,")}
     return any(need <= tokens for need in _AUTO_PAID_AUTHOR_TOKENS)
+
+
+def is_auto_paid_expense(expense_type: str | None, payment_method: str | None) -> bool:
+    """Only the office corporate card is paid automatically, and never a client expense."""
+    return (payment_method or "").strip().lower() == "card" and not is_client_expense(expense_type)
 
 
 def is_partner_org_role(role: str | None, position: str | None = None) -> bool:
