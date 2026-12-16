@@ -149,6 +149,11 @@ class RegistryRowsReplaceBody(BaseModel):
     rows: list[RegistryRowBody] = Field(default_factory=list)
 
 
+class RegistryClientNameBody(BaseModel):
+    invoiceIds: list[str] = Field(min_length=1, max_length=5000)
+    name: str = Field(default="", max_length=300)
+
+
 class RegistryUsdItem(BaseModel):
     id: str = Field(min_length=1, max_length=80)
     amountUsd: str = Field(min_length=1, max_length=40)
@@ -166,6 +171,16 @@ def clean_registry_usd_item(item: RegistryUsdItem) -> dict[str, str]:
     if not _USD_ROW_ID.fullmatch(row_id) or not _USD_AMOUNT.fullmatch(amount) or not _USD_BASIS.fullmatch(basis):
         raise HTTPException(status_code=400, detail="Некорректная сумма в долларах")
     return {"row_id": row_id, "amount_usd": amount, "basis": basis}
+
+
+def apply_registry_client_names(rows: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, Any]]:
+    """Show the registry name and keep the original next to it, so it can be restored."""
+    for row in rows:
+        name = names.get(str(row.get("invoiceId") or ""), "")
+        if name and name != row["billedTo"]:
+            row["billedToOriginal"] = row["billedTo"]
+            row["billedTo"] = name
+    return rows
 
 
 async def _attach_usd(repo: InvoiceRegistryRepository, year_id: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -299,6 +314,7 @@ async def get_invoice_registry_sheet(
         uploaded = await InvoicePdfFileRepository(session).current_meta_by_invoice(
             [str(r.get("invoiceId") or "") for r in rows],
         )
+        apply_registry_client_names(rows, await repo.client_names())
         for r in rows:
             pdf = uploaded.get(str(r.get("invoiceId") or ""))
             # Only the current upload is exposed; replaced versions stay hidden in the DB.
@@ -409,6 +425,23 @@ async def replace_invoice_registry_rows_2026(
         await repo.upsert_archive_sheet(SEED_META_ID, sheet_name=revision, rows=[])
     await session.commit()
     return {"ok": True, "rows": n}
+
+
+@router.put("/2026-system/client-name")
+async def save_invoice_registry_client_name(
+    body: RegistryClientNameBody,
+    session: AsyncSession = Depends(get_session),
+    user: dict = Depends(require_bearer_user),
+):
+    """Rename the client in the registry only. An empty name brings the original back."""
+    repo = InvoiceRegistryRepository(session)
+    saved = await repo.save_client_names(
+        body.invoiceIds, " ".join(body.name.split()), updated_by=int(user.get("id") or 0)
+    )
+    if not saved:
+        raise HTTPException(status_code=404, detail="Счёт не найден")
+    await session.commit()
+    return {"ok": True, "saved": len(saved)}
 
 
 @router.put("/{year_id}/usd")

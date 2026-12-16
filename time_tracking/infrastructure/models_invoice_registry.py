@@ -48,6 +48,20 @@ class InvoiceRegistryUsdModel(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class InvoiceRegistryClientNameModel(Base):
+    """Client name shown for a system invoice in the registry only; the invoice and the client keep theirs.
+
+    An empty name means the original one is shown again.
+    """
+
+    __tablename__ = "invoice_registry_client_names"
+
+    invoice_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    updated_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class InvoiceRegistryArchiveSheetModel(Base):
     __tablename__ = "invoice_registry_archive_sheets"
 

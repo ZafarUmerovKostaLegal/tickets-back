@@ -69,7 +69,6 @@ def test_big_archive_too_many_files_is_rejected_with_reason():
         expand_upload("huge.zip", content, "application/zip", unpack=True)
 
 
-# Made with WinRAR: "b.txt" and "Папка/Договор.txt"; the second one has encrypted file names.
 RAR = base64.b64decode((
     "UmFyIRoHAQAzkrXlCgEFBgAFAQGAgADv7LTOIQIDC4EABIEAIPnvvnGAAAAFYi50eHQKAwLamoWmXozdAWLcAUGdOQIDC44ABI4A"
     "ICn0sf+AAAAd0J/QsNC/0LrQsC/QlNC+0LPQvtCy0L7RgC50eHQKAwLamoWmXozdAdC00L7Qs9C+0LLQvtGACEnTBCQCAwsABQAQ"

@@ -10,6 +10,7 @@ from infrastructure.models import TimeManagerClientModel
 from infrastructure.models_invoices import InvoiceModel
 from infrastructure.models_invoice_registry import (
     InvoiceRegistryArchiveSheetModel,
+    InvoiceRegistryClientNameModel,
     InvoiceRegistryRowModel,
     InvoiceRegistryUsdModel,
 )
@@ -434,6 +435,31 @@ class InvoiceRegistryRepository:
             )
         )
         return bool(res.rowcount and res.rowcount > 0)
+
+    async def client_names(self) -> dict[str, str]:
+        """Registry names by invoice id, only where one is set."""
+        model = InvoiceRegistryClientNameModel
+        rows = await self._s.execute(select(model.invoice_id, model.name).where(model.name != ""))
+        return {invoice_id: name for invoice_id, name in rows.all()}
+
+    async def save_client_names(self, invoice_ids: list[str], name: str, *, updated_by: int | None) -> list[str]:
+        """Set the registry name of existing 2026 invoices; returns the ids that were found."""
+        found = list(
+            await self._s.scalars(
+                select(InvoiceModel.id).where(
+                    InvoiceModel.id.in_(invoice_ids),
+                    extract("year", InvoiceModel.issue_date) == 2026,
+                )
+            )
+        )
+        for invoice_id in found:
+            await self._s.merge(
+                InvoiceRegistryClientNameModel(
+                    invoice_id=invoice_id, name=name, updated_by=updated_by, updated_at=_now_utc()
+                )
+            )
+        await self._s.flush()
+        return found
 
     async def usd_snapshots(self, year_id: str, row_ids: list[str]) -> dict[str, InvoiceRegistryUsdModel]:
         ids = [row_id for row_id in row_ids if row_id][:5000]

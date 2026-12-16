@@ -1812,6 +1812,14 @@ async def invoice_registry_replace_rows(
     return await _tt_json("PUT", "/invoice-registry/2026/rows", json=body, params=params or None, timeout=90.0)
 
 
+@router.put("/invoice-registry/2026-system/client-name")
+async def invoice_registry_save_client_name(
+    body: dict = Body(...),
+    _: dict = Depends(require_invoice_role),
+):
+    return await _tt_json("PUT", "/invoice-registry/2026-system/client-name", json=body, timeout=30.0)
+
+
 @router.put("/invoice-registry/{year_id}/usd")
 async def invoice_registry_save_usd(
     year_id: str,
