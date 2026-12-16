@@ -15,11 +15,16 @@ def normalize_org_key(value: Optional[str]) -> str:
     return " ".join((value or "").strip().lower().replace("ё", "е").replace("-", " ").split())
 
 
+_OFFICE_MANAGER_KEY = "офис менеджер"
 _MAIN_ADMIN_KEY = normalize_org_key(MAIN_ADMIN_ROLE)
 
 
 def is_main_admin(role: Optional[str]) -> bool:
     return normalize_org_key(role) == _MAIN_ADMIN_KEY
+
+
+def is_office_manager(role: Optional[str]) -> bool:
+    return normalize_org_key(role) == _OFFICE_MANAGER_KEY
 
 
 def _mentions_partner(key: str) -> bool:
@@ -74,6 +79,10 @@ def user_role_allowed(user: Any, allowed: Iterable[str]) -> bool:
 
 def user_is_main_admin(user: Any) -> bool:
     return is_main_admin(_field(user, "role"))
+
+
+def user_is_office_manager(user: Any) -> bool:
+    return is_office_manager(_field(user, "role"))
 
 
 def user_is_partner_equivalent(user: Any) -> bool:

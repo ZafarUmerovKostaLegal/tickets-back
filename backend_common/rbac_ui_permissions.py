@@ -40,8 +40,6 @@ TICKETS_CROSS_USER: frozenset[str] = frozenset(
         ADMIN,
         MAIN_ADMIN,
         PARTNER,
-        OFFICE_MGR_SPACE,
-        OFFICE_MGR_HYPHEN,
     }
 )
 
@@ -63,20 +61,10 @@ ATTENDANCE_WORKDAY_WRITE: frozenset[str] = frozenset(
         ADMIN,
         PARTNER,
         IT,
-        OFFICE_MGR_SPACE,
-        OFFICE_MGR_HYPHEN,
     }
 )
 
-ATTENDANCE_HIKVISION_MAPPINGS: frozenset[str] = frozenset(
-    {
-        MAIN_ADMIN,
-        ADMIN,
-        PARTNER,
-        OFFICE_MGR_SPACE,
-        OFFICE_MGR_HYPHEN,
-    }
-)
+ATTENDANCE_HIKVISION_MAPPINGS: frozenset[str] = frozenset({MAIN_ADMIN, ADMIN, PARTNER})
 
 VACATION_VIEW: frozenset[str] = frozenset(
     {
@@ -101,7 +89,10 @@ VACATION_MANAGE_SCHEDULE: frozenset[str] = frozenset(
 )
 
 # Who may file a leave request on behalf of any employee (with or without a portal account).
-VACATION_FILE_FOR_ANY: frozenset[str] = frozenset({MAIN_ADMIN, ADMIN, PARTNER})
+VACATION_FILE_FOR_ANY: frozenset[str] = frozenset({MAIN_ADMIN, ADMIN, PARTNER, OFFICE_MGR_SPACE, OFFICE_MGR_HYPHEN})
+
+# Whose requests for others may ignore the rule on splitting the annual leave.
+VACATION_FILE_ANY_LENGTH: frozenset[str] = frozenset({MAIN_ADMIN, ADMIN, PARTNER})
 
 EXPENSES_VIEW: frozenset[str] = frozenset(
     {

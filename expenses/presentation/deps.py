@@ -4,7 +4,7 @@ import httpx
 from fastapi import Header, HTTPException
 
 from infrastructure.config import get_settings
-from backend_common.org_access import user_is_main_admin, user_role_allowed
+from backend_common.org_access import user_is_main_admin, user_is_office_manager, user_role_allowed
 
 ROLES_VIEW = {
     "Главный администратор",
@@ -82,6 +82,11 @@ def check_main_admin(user: dict) -> None:
 
 def is_moderator(user: dict) -> bool:
     return _user_in_roles(user, ROLES_MODERATE)
+
+
+def is_view_only_office_manager(user: dict) -> bool:
+    """Office managers see every request and add their own, but do not act on requests already sent."""
+    return user_is_office_manager(user) and not is_moderator(user)
 
 
 def is_time_tracking_manager(user: dict) -> bool:

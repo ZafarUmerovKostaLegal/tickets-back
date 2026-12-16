@@ -9,6 +9,7 @@ from presentation.routes import attendance_routes, health, notifications
 
 EMPLOYEE = {"id": 7, "role": "Сотрудник"}
 OFFICE = {"id": 8, "role": "Офис-менеджер"}
+ADMIN = {"id": 9, "role": "Администратор"}
 
 
 class _Settings:
@@ -57,8 +58,27 @@ def test_employee_files_own_explanation_with_forced_user_id(monkeypatch):
 def test_manager_files_explanation_for_anyone(monkeypatch):
     seen: dict = {}
     _patch_attendance(monkeypatch, [], seen)
-    asyncio.run(attendance_routes.upsert_attendance_explanation(_explanation("100", 99), OFFICE))
+    asyncio.run(attendance_routes.upsert_attendance_explanation(_explanation("100", 99), ADMIN))
     assert seen["body"]["app_user_id"] == 99
+
+
+def test_office_manager_only_looks_at_attendance(monkeypatch):
+    seen: dict = {}
+    _patch_attendance(monkeypatch, [{"camera_employee_no": "100", "app_user_id": 99}], seen)
+    attendance_routes._require_attendance_range_access(OFFICE)
+    changes = (
+        lambda: attendance_routes.upsert_attendance_explanation(_explanation("100", 99), OFFICE),
+        lambda: attendance_routes.update_workday_settings(attendance_routes.WorkdaySettingsUpdateBody(), OFFICE),
+        lambda: attendance_routes.delete_hikvision_mapping("100", OFFICE),
+    )
+    for change in changes:
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(change())
+        assert exc.value.status_code == 403
+    with pytest.raises(HTTPException) as exc:
+        attendance_routes._require_camera_data_manager(OFFICE)
+    assert exc.value.status_code == 403
+    assert "body" not in seen
 
 
 def test_public_health_hides_internal_urls_and_errors():

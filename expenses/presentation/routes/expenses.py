@@ -55,6 +55,7 @@ from presentation.deps import (
     is_admin_editor,
     is_moderator,
     is_time_tracking_manager,
+    is_view_only_office_manager,
 )
 from presentation.schemas import (
     AttachmentOut,
@@ -233,6 +234,8 @@ def _ensure_can_delete(row: ExpenseRequestModel, user: dict) -> None:
                 detail="Удаление недоступно для выплаченных и закрытых заявок",
             )
         return
+    if is_view_only_office_manager(user) and row.status != "draft":
+        raise HTTPException(status_code=403, detail="Офис-менеджер может удалить только свой черновик")
     if row.created_by_user_id == uid and row.status in (
         "draft",
         "revision_required",
@@ -1531,6 +1534,8 @@ async def withdraw_expense(
         raise HTTPException(status_code=404, detail="Заявка не найдена")
     if row.created_by_user_id != int(user["id"]):
         raise HTTPException(status_code=403, detail="Отозвать может только автор")
+    if is_view_only_office_manager(user):
+        raise HTTPException(status_code=403, detail="Офис-менеджер не может отзывать заявки")
     if row.status in ("paid", "closed", "rejected", "withdrawn"):
         raise HTTPException(status_code=400, detail="Заявка уже завершена или отозвана")
     prev = row.status

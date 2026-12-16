@@ -14,6 +14,13 @@ from infrastructure.models import (
 )
 
 
+def _own_documents(user_id: int):
+    return or_(
+        CorrespondenceDocumentModel.responsible_user_id == user_id,
+        CorrespondenceDocumentModel.partner_user_id == user_id,
+    )
+
+
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -132,8 +139,11 @@ class CorrespondenceRepository:
         responsible_user_id: int | None = None,
         date_from: date | None = None,
         date_to: date | None = None,
+        visible_to: int | None = None,
     ) -> tuple[list[CorrespondenceDocumentModel], int]:
         conds: list[Any] = []
+        if visible_to is not None:
+            conds.append(_own_documents(visible_to))
         if direction:
             conds.append(CorrespondenceDocumentModel.direction == direction)
         if not include_archived:
@@ -222,11 +232,13 @@ class CorrespondenceRepository:
         outgoing, incoming = await self.count_partner_attention_split(partner_user_id)
         return outgoing + incoming
 
-    async def get_stats(self, *, partner_user_id: int | None = None) -> dict[str, int]:
-        base = CorrespondenceDocumentModel.archived_at.is_(None)
+    async def get_stats(self, *, partner_user_id: int | None = None, visible_to: int | None = None) -> dict[str, int]:
+        base = [CorrespondenceDocumentModel.archived_at.is_(None)]
+        if visible_to is not None:
+            base.append(_own_documents(visible_to))
 
         async def _count(*extra) -> int:
-            conds = [base, *extra]
+            conds = [*base, *extra]
             q = select(func.count()).select_from(CorrespondenceDocumentModel).where(and_(*conds))
             return int((await self._session.execute(q)).scalar() or 0)
 

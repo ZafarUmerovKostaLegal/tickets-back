@@ -40,7 +40,7 @@ from infrastructure.download_token import verify_download_token
 from infrastructure.public_card import public_card_headers, render_public_card
 from infrastructure.notify import send_system_notification  # noqa: F401 — registers the job
 from infrastructure.repositories import CorrespondenceRepository
-from presentation.deps import check_manage_role, check_view_role, get_current_user
+from presentation.deps import can_see_document, check_manage_role, check_view_role, get_current_user, visible_to_user_id
 from presentation.schemas import (
     AttachmentOut,
     CommentListResponse,
@@ -337,6 +337,7 @@ async def list_correspondence(
         responsible_user_id=responsible_user_id,
         date_from=parsed_from,
         date_to=parsed_to,
+        visible_to=visible_to_user_id(user),
     )
     settings = get_settings()
     ids: set[int] = set()
@@ -368,7 +369,7 @@ async def correspondence_stats(
         partner_uid = int(user["id"])
     except (KeyError, TypeError, ValueError):
         partner_uid = None
-    s = await repo.get_stats(partner_user_id=partner_uid)
+    s = await repo.get_stats(partner_user_id=partner_uid, visible_to=visible_to_user_id(user))
     return StatsOut(
         incoming_total=s["incoming_total"],
         outgoing_total=s["outgoing_total"],
@@ -391,7 +392,7 @@ async def get_correspondence(
     check_view_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     return await _detail(row, authorization)
 
@@ -601,7 +602,7 @@ async def submit_outgoing_for_review(
     check_view_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     _assert_not_archived(row)
     _assert_outgoing(row)
@@ -654,7 +655,7 @@ async def approve_outgoing(
     check_view_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     _assert_not_archived(row)
     _assert_outgoing(row)
@@ -711,7 +712,7 @@ async def reject_outgoing(
         raise HTTPException(status_code=422, detail="Укажите комментарий при отказе")
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     _assert_not_archived(row)
     _assert_outgoing(row)
@@ -758,7 +759,7 @@ async def acknowledge_incoming(
     check_view_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     _assert_not_archived(row)
     if row.direction != "incoming":
@@ -803,7 +804,7 @@ async def patch_correspondence(
         check_manage_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     _assert_not_archived(row)
 
@@ -860,7 +861,7 @@ async def archive_correspondence(
     check_manage_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     if row.archived_at is not None:
         return await _detail(row, authorization)
@@ -880,7 +881,7 @@ async def delete_correspondence(
     check_manage_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     storage_keys = [att.storage_key for att in (row.attachments or []) if att.storage_key]
     await repo.delete_document(row)
@@ -899,7 +900,7 @@ async def list_document_comments(
     check_view_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     comments = await repo.list_comments(document_id)
     settings = get_settings()
@@ -926,7 +927,7 @@ async def create_document_comment(
         raise HTTPException(status_code=422, detail="Комментарий слишком длинный")
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     _assert_not_archived(row)
     author_id = int(user["id"])
@@ -971,7 +972,7 @@ async def upload_attachment(
     check_view_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     _assert_not_archived(row)
     if row.direction == "outgoing" and row.status in REVIEW_EDITABLE_STATUSES:
@@ -1053,7 +1054,7 @@ async def download_attachment_file(
     check_view_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     att = next((a for a in (row.attachments or []) if a.id == attachment_id), None)
     if not att:
@@ -1282,7 +1283,7 @@ async def create_download_qr(
     check_view_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     _assert_not_archived(row)
     if row.direction != "outgoing":
@@ -1516,7 +1517,7 @@ async def preview_attachment_file(
     check_view_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     att = next((a for a in (row.attachments or []) if a.id == attachment_id), None)
     if not att:
@@ -1565,7 +1566,7 @@ async def delete_attachment(
     check_view_role(user)
     repo = CorrespondenceRepository(session)
     row = await repo.get_by_id(document_id, load_attachments=True)
-    if not row:
+    if not row or not can_see_document(user, row.responsible_user_id, row.partner_user_id):
         raise HTTPException(status_code=404, detail="Документ не найден")
     _assert_not_archived(row)
     if row.direction == "outgoing" and row.status in REVIEW_EDITABLE_STATUSES:

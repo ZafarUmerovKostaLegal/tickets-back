@@ -88,9 +88,8 @@ def test_schedule_manager_files_a_request_for_staff_without_an_account(api):
     assert [r["id"] for r in mine] == [req["id"]]
     assert call("GET", "/leave-requests?scope=mine", LAWYER).json()["items"] == []
 
-    # A lawyer may not file for others, and nobody files for a colleague who has an account.
+    # A lawyer may not file for others.
     assert call("POST", "/leave-requests", LAWYER, json=_body(employeeUserId=DRIVER)).status_code == 403
-    assert call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=LAWYER.id)).status_code == 403
     unknown = call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=DRIVER + 1))
     assert unknown.status_code == 404
     named = call("POST", "/leave-requests", OFFICE, json=_body(employeeUserId=DRIVER + 1, employeeFullName="Guard G"))
@@ -159,6 +158,15 @@ def test_admin_and_partner_file_any_length_for_an_employee_with_an_account(api, 
     assert call("POST", f"/leave-requests/{req['id']}/withdraw", LAWYER, json={}).status_code == 200
 
 
+def test_office_manager_files_for_an_employee_with_an_account_by_the_usual_rules(api):
+    call, _factory, _loop = api
+    first = call("POST", "/leave-requests", OFFICE, json=_annual("2026-03-02", "2026-03-06", employeeUserId=LAWYER.id))
+    assert first.status_code == 201, first.text
+    assert first.json()["employeeUserId"] == LAWYER.id and first.json()["filedByUserId"] == OFFICE.id
+    second = call("POST", "/leave-requests", OFFICE, json=_annual("2026-04-06", "2026-04-10", employeeUserId=LAWYER.id))
+    assert second.status_code == 400 and "Дробный" in second.json()["detail"]
+
+
 def test_split_rules_still_apply_to_the_employee_themself_and_limits_hold(api):
     call, _factory, _loop = api
     assert call("POST", "/leave-requests", LAWYER, json=_annual("2026-03-02", "2026-03-06")).status_code == 201
@@ -166,7 +174,7 @@ def test_split_rules_still_apply_to_the_employee_themself_and_limits_hold(api):
     assert second.status_code == 400 and "Дробный" in second.json()["detail"]
 
     assert call("GET", "/leave-balance?employeeUserId=7", LAWYER).status_code == 403
-    assert call("GET", "/leave-balance?employeeUserId=11", OFFICE).status_code == 403
+    assert call("GET", "/leave-balance?employeeUserId=11", OFFICE).status_code == 200
     assert call("GET", f"/leave-balance?employeeUserId={DRIVER}", OFFICE).status_code == 200
     assert call("POST", "/leave-requests", ADMIN, json=_annual("2026-03-02", "2026-03-04", employeeUserId=GONE.id)).status_code == 400
     assert call("POST", "/leave-requests", ADMIN, json=_annual("2026-03-02", "2026-03-04", employeeUserId=999)).status_code == 404

@@ -63,6 +63,29 @@ async def test_ticket_author_cannot_touch_approval_fields(monkeypatch, body):
     assert exc.value.status_code == 403
 
 
+def test_office_manager_sees_only_own_tickets():
+    from application.media_access import _TICKETS_FULL_ACCESS
+    from backend_common.org_access import user_role_allowed
+
+    assert tickets_routes._can_access_ticket({"created_by_user_id": OFFICE["id"]}, OFFICE)
+    assert not tickets_routes._can_access_ticket({"created_by_user_id": 7}, OFFICE)
+    assert not user_role_allowed(OFFICE, _TICKETS_FULL_ACCESS)
+    assert tickets_routes._can_access_ticket({"created_by_user_id": 7}, {"id": 1, "role": "IT отдел"})
+
+
+async def test_office_manager_ticket_list_is_limited_to_own(monkeypatch):
+    seen = {}
+
+    async def fake_get(path, params=None):
+        seen.update(params)
+        return []
+    monkeypatch.setattr(tickets_routes, "_tickets_get", fake_get)
+    await tickets_routes.list_tickets(
+        skip=0, limit=50, status=None, priority=None, category=None,
+        created_by_user_id=7, include_archived=False, current_user=OFFICE)
+    assert seen["created_by_user_id"] == OFFICE["id"]
+
+
 @pytest.mark.parametrize("user", [
     {"id": 1, "role": "IT отдел", "position": "IT"},
     {"id": 2, "role": "Офис менеджер", "position": "Офис-менеджер"},

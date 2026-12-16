@@ -73,8 +73,6 @@ ROLES_CAN_UPDATE_WORKDAY_SETTINGS = {
     "Администратор",
     "Партнер",
     "IT отдел",
-    "Офис менеджер",
-    "Офис-менеджер",
 }
 
 
@@ -82,12 +80,11 @@ ROLES_CAN_MANAGE_HIKVISION_MAPPINGS = {
     "Главный администратор",
     "Администратор",
     "Партнер",
-    "Офис менеджер",
-    "Офис-менеджер",
 }
 
 
-ROLES_CAN_VIEW_ATTENDANCE_RANGE = ROLES_CAN_MANAGE_HIKVISION_MAPPINGS
+# Office managers only look at attendance: no camera data, bindings, workday settings or notes for others.
+ROLES_CAN_VIEW_ATTENDANCE_RANGE = ROLES_CAN_MANAGE_HIKVISION_MAPPINGS | {"Офис менеджер"}
 
 # Loading camera history (CSV import, pulling days from the terminals) rewrites shared data.
 ROLES_CAN_MANAGE_CAMERA_DATA = ROLES_CAN_MANAGE_HIKVISION_MAPPINGS | {"IT отдел"}
@@ -97,7 +94,7 @@ def _require_camera_data_manager(user: dict) -> None:
     if not user_role_allowed(user, ROLES_CAN_MANAGE_CAMERA_DATA):
         raise HTTPException(
             status_code=403,
-            detail="Only administrators, partners, IT and office managers can load camera data",
+            detail="Only administrators, partners and IT can load camera data",
         )
 
 _RANGE_REPORT_HTTP_TIMEOUT_SEC = 300.0
@@ -492,7 +489,7 @@ async def upsert_hikvision_mapping(
     if not user_role_allowed(user, ROLES_CAN_MANAGE_HIKVISION_MAPPINGS):
         raise HTTPException(
             status_code=403,
-            detail="Only administrators, partner or office manager can manage Hikvision mappings",
+            detail="Only administrators and partners can manage Hikvision mappings",
         )
 
     settings = get_settings()
@@ -522,7 +519,7 @@ async def delete_hikvision_mapping(
     if not user_role_allowed(user, ROLES_CAN_MANAGE_HIKVISION_MAPPINGS):
         raise HTTPException(
             status_code=403,
-            detail="Only administrators, partner or office manager can manage Hikvision mappings",
+            detail="Only administrators and partners can manage Hikvision mappings",
         )
 
     settings = get_settings()
@@ -622,7 +619,7 @@ async def import_camera_transaction_csv(
     return r.json()
 
 
-ROLES_CAN_EXPLAIN = ROLES_CAN_MANAGE_HIKVISION_MAPPINGS | {"Сотрудник"}
+ROLES_CAN_EXPLAIN = ROLES_CAN_MANAGE_HIKVISION_MAPPINGS | {"Сотрудник", "Офис менеджер"}
 
 
 async def _explanation_owner_id(user: dict, camera_employee_no: str, app_user_id: Optional[int]) -> Optional[int]:
@@ -1182,7 +1179,7 @@ async def update_workday_settings(
     if not user_role_allowed(user, ROLES_CAN_UPDATE_WORKDAY_SETTINGS):
         raise HTTPException(
             status_code=403,
-            detail="Нет прав на изменение настроек рабочего дня (нужна роль администратора, партнёра, IT отдела или офис-менеджера).",
+            detail="Нет прав на изменение настроек рабочего дня (нужна роль администратора, партнёра или IT отдела).",
         )
     settings = get_settings()
     base = (settings.attendance_service_url or "").rstrip("/")

@@ -16,7 +16,7 @@ from office.vacation.application.kind_legend import (
     REQUESTABLE_KIND_CODES,
 )
 from backend_common.media_path import safe_media_path
-from backend_common.rbac_ui_permissions import VACATION_FILE_FOR_ANY, VACATION_MANAGE_SCHEDULE, role_in_set
+from backend_common.rbac_ui_permissions import VACATION_FILE_ANY_LENGTH, VACATION_FILE_FOR_ANY, VACATION_MANAGE_SCHEDULE, role_in_set
 from backend_common.tt_position_access import position_has_tt_full_ops_no_reports
 from office.vacation.application.leave_request_service import (
     apply_final_decision,
@@ -75,8 +75,13 @@ def _manages_schedule(user: AuthUser) -> bool:
 
 
 def _files_for_anyone(user: AuthUser) -> bool:
-    """Administrators and partners file leave requests on behalf of any employee, of any length within the balance."""
+    """Administrators, partners and office managers file leave requests on behalf of any employee."""
     return role_in_set((user.role or "").strip(), VACATION_FILE_FOR_ANY, user.position)
+
+
+def _files_any_length(user: AuthUser) -> bool:
+    """Administrators and partners file for others without the split rules, of any length within the balance."""
+    return role_in_set((user.role or "").strip(), VACATION_FILE_ANY_LENGTH, user.position)
 
 
 def _can_act_for(req: LeaveRequest, user: AuthUser) -> bool:
@@ -360,7 +365,7 @@ async def post_leave_request(
             subject = await _account_less_employee(session, body)
         else:
             if not for_anyone:
-                raise HTTPException(status_code=403, detail="Подавать заявку за сотрудника с учётной записью могут только администраторы и партнёры")
+                raise HTTPException(status_code=403, detail="Подавать заявку за сотрудника с учётной записью могут только администраторы, партнёры и офис-менеджеры")
             target = await get_user_public(int(body.employee_user_id), authorization.strip())
             if target is None:
                 raise HTTPException(status_code=404, detail="Сотрудник не найден")
@@ -376,7 +381,7 @@ async def post_leave_request(
             date_from=body.date_from,
             date_to=body.date_to,
             reason=body.reason,
-            enforce_split_rules=not for_anyone,
+            enforce_split_rules=not (on_behalf and _files_any_length(employee)),
         )
         if on_behalf:
             req.filed_by_user_id = employee.id

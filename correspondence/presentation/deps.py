@@ -24,6 +24,10 @@ ROLES_MANAGE = {
 }
 
 
+# Everyone else sees only the documents they are responsible for or assigned to.
+ROLES_VIEW_ALL = ROLES_MANAGE | {"IT отдел"}
+
+
 def _normalize_role_key(role: str) -> str:
     return (role or "").strip().lower().replace("ё", "е")
 
@@ -56,6 +60,16 @@ async def get_current_user(authorization: Optional[str] = Header(None, alias="Au
 def check_view_role(user: dict) -> None:
     if not _user_in_roles(user, ROLES_VIEW):
         raise HTTPException(status_code=403, detail="Недостаточно прав для раздела корреспонденции")
+
+
+def visible_to_user_id(user: dict) -> int | None:
+    """The user whose own documents are the only visible ones; None when the whole registry is open."""
+    return None if _user_in_roles(user, ROLES_VIEW_ALL) else int(user["id"])
+
+
+def can_see_document(user: dict, responsible_user_id: int | None, partner_user_id: int | None) -> bool:
+    uid = visible_to_user_id(user)
+    return uid is None or uid in (responsible_user_id, partner_user_id)
 
 
 def check_manage_role(user: dict) -> None:
