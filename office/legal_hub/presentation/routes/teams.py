@@ -11,9 +11,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from office.legal_hub.application.assignees import responsible_ids
 from office.legal_hub.application.teams import TeamScope, TeamsUnavailable, is_active, load_scope
 from office.legal_hub.infrastructure.database import get_session
-from office.legal_hub.infrastructure.models import LegalHubTaskEventModel, LegalHubTaskModel, LegalHubTempAccessModel
+from office.legal_hub.infrastructure.models import (
+    LegalHubTaskAssigneeModel,
+    LegalHubTaskEventModel,
+    LegalHubTaskModel,
+    LegalHubTempAccessModel,
+)
 from office.legal_hub.presentation.deps import require_user
 
 router = APIRouter(tags=["legal-hub"])
@@ -54,7 +60,7 @@ def stage_of(row: LegalHubTaskModel) -> str:
 
 def in_scope(row: LegalHubTaskModel, scope: TeamScope) -> bool:
     """Own tasks always; otherwise only tasks of people from the viewer's teams."""
-    people = {row.assignee_user_id, row.reviewer_user_id or 0, row.created_by_user_id}
+    people = {*responsible_ids(row), row.reviewer_user_id or 0, row.created_by_user_id}
     if scope.user_id in people:
         return True
     return bool(people & scope.mates - {0})
@@ -64,6 +70,7 @@ async def scoped_tasks(session: AsyncSession, scope: TeamScope, *, include_archi
     people = sorted(scope.mates | {scope.user_id})
     query = select(LegalHubTaskModel).where(or_(
         LegalHubTaskModel.assignee_user_id.in_(people),
+        LegalHubTaskModel.co_assignees.any(LegalHubTaskAssigneeModel.user_id.in_(people)),
         LegalHubTaskModel.reviewer_user_id.in_(people),
         LegalHubTaskModel.created_by_user_id.in_(people),
     ))
@@ -197,7 +204,7 @@ def build_project_map(rows: list[LegalHubTaskModel], today: date) -> list[dict]:
         })
         stage = stage_of(row)
         group["counts"][stage] += 1
-        group["people"].add(row.assignee_user_id)
+        group["people"].update(responsible_ids(row))
         if stage != "done" and row.due_on:
             if row.due_on < today:
                 group["overdue"] += 1
@@ -254,19 +261,22 @@ async def team_stats(session: AsyncSession = Depends(get_session), user: dict = 
     returned30 = 0
     for row in rows:
         stage = stage_of(row)
-        person = people[row.assignee_user_id]
+        owners = [people[uid] for uid in responsible_ids(row)]
         if stage == "done" or row.archived:
             finished = done_events.get(row.id) or row.updated_at
             if aware(finished) >= since:
-                person["done30"] += 1
+                for person in owners:
+                    person["done30"] += 1
                 totals["done30"] += 1
             continue
-        person["open"] += 1
-        person["byStage"][stage] += 1
+        for person in owners:
+            person["open"] += 1
+            person["byStage"][stage] += 1
         totals["open"] += 1
         totals[stage] += 1
         if row.due_on and row.due_on < today:
-            person["overdue"] += 1
+            for person in owners:
+                person["overdue"] += 1
             totals["overdue"] += 1
         if row.due_on and today <= row.due_on <= today + timedelta(days=7):
             totals["dueWeek"] += 1

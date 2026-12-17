@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 TASK_PRIORITIES = frozenset({"high", "normal", "low"})
 
 TASK_STATUSES = frozenset({
@@ -26,11 +28,12 @@ def task_in_view(
     reviewer_user_id: int | None,
     user_id: int,
     view: str,
+    co_assignee_ids: Iterable[int] = (),
 ) -> bool:
     if view == "team":
         return True
     if view == "mine":
-        return assignee_user_id == user_id
+        return assignee_user_id == user_id or user_id in co_assignee_ids
     if view == "review":
         return reviewer_user_id == user_id
     raise ValueError(view)

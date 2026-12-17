@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from sqlalchemy import BigInteger, Boolean, Date, DateTime, Integer, JSON, LargeBinary, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from office.legal_hub.infrastructure.database import Base
 
@@ -33,6 +33,26 @@ class LegalHubTaskModel(Base):
     due_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    co_assignees: Mapped[list[LegalHubTaskAssigneeModel]] = relationship(
+        "LegalHubTaskAssigneeModel",
+        primaryjoin="LegalHubTaskModel.id == foreign(LegalHubTaskAssigneeModel.task_id)",
+        order_by="LegalHubTaskAssigneeModel.position",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+
+class LegalHubTaskAssigneeModel(Base):
+    """Responsible people besides the main one (`LegalHubTaskModel.assignee_user_id`)."""
+
+    __tablename__ = "legal_hub_task_assignees"
+
+    task_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    code: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class LegalHubDriveFolderModel(Base):

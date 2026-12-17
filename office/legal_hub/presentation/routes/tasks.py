@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from collections.abc import Iterable
 from datetime import date, datetime, timezone
 from uuid import uuid4
 
@@ -19,11 +20,19 @@ from sqlalchemy.orm import defer as defer_column
 from starlette.concurrency import run_in_threadpool
 
 from office.legal_hub.application import live
+from office.legal_hub.application.assignees import (
+    MAX_ASSIGNEES,
+    responsible_ids,
+    responsible_out,
+    set_responsible,
+    unique_people,
+)
 from office.legal_hub.application.archives import UploadRejected, expand_upload, is_zip
 from office.legal_hub.application.task_mail import public_actor
 from office.legal_hub.application.views import TASK_PRIORITIES, TASK_STATUSES, TASK_VIEWS, task_in_view
 from office.legal_hub.infrastructure.database import get_session
 from office.legal_hub.infrastructure.models import (
+    LegalHubTaskAssigneeModel,
     LegalHubTaskCheckModel,
     LegalHubTaskCheckNoteModel,
     LegalHubTaskCommentModel,
@@ -66,11 +75,23 @@ def normalize_message_id(value: str) -> str:
     return value.strip().strip("<>").strip().lower()
 
 
+class AssigneeIn(BaseModel):
+    userId: int = Field(gt=0)
+    name: str = Field(default="", max_length=200)
+    code: str = Field(default="", max_length=16)
+
+    @field_validator("name", "code")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
+
+
 class TaskWrite(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     description: str = Field(default="", max_length=8000)
     status: str = "in_progress"
     assigneeUserId: int | None = None
+    assignees: list[AssigneeIn] | None = Field(default=None, min_length=1, max_length=MAX_ASSIGNEES)
     reviewerUserId: int | None = None
     projectLabel: str = Field(default="", max_length=300)
     dueOn: date | None = None
@@ -109,6 +130,7 @@ class TaskPatch(BaseModel):
     description: str | None = Field(default=None, max_length=8000)
     status: str | None = None
     assigneeUserId: int | None = None
+    assignees: list[AssigneeIn] | None = Field(default=None, min_length=1, max_length=MAX_ASSIGNEES)
     reviewerUserId: int | None = None
     projectLabel: str | None = Field(default=None, max_length=300)
     projectId: str | None = Field(default=None, max_length=80)
@@ -234,6 +256,7 @@ def _payload(row: LegalHubTaskModel) -> dict:
         "archived": bool(row.archived),
         "assigneeName": row.assignee_name or "",
         "assigneeCode": row.assignee_code or "",
+        "assignees": responsible_out(row),
         "dueOn": row.due_on.isoformat() if row.due_on else None,
         "createdAt": row.created_at.isoformat(),
         "updatedAt": row.updated_at.isoformat(),
@@ -241,7 +264,7 @@ def _payload(row: LegalHubTaskModel) -> dict:
 
 
 def _involved(row: LegalHubTaskModel, uid: int) -> bool:
-    return uid in {row.assignee_user_id, row.reviewer_user_id or 0, row.created_by_user_id}
+    return uid in {*responsible_ids(row), row.reviewer_user_id or 0, row.created_by_user_id}
 
 
 async def _ensure_task_access(session: AsyncSession, user: dict, row: LegalHubTaskModel) -> None:
@@ -262,6 +285,29 @@ async def _ensure_teammate(session: AsyncSession, user: dict, target: int | None
     return scope
 
 
+def _mate_name(user: dict, scope: TeamScope | None, target: int) -> str:
+    if target == _user_id(user):
+        return _display(user)[:200]
+    members = (member for team in scope.teams for member in team.members) if scope else ()
+    return next((str(member.get("name") or "")[:200] for member in members if int(member["id"]) == target), "")
+
+
+async def _notify(user: dict, row: LegalHubTaskModel, people: Iterable[int], kind: str) -> None:
+    for recipient in dict.fromkeys(people):
+        if recipient == _user_id(user):
+            continue
+        await defer(
+            "legal_hub.notify_assignee",
+            authorization=str(user.get("authorization") or ""),
+            assignee_user_id=recipient,
+            actor=public_actor(user),
+            title=row.title,
+            project=row.project_label,
+            due_on=row.due_on.isoformat() if row.due_on else None,
+            kind=kind,
+        )
+
+
 async def _announce(session: AsyncSession, row: LegalHubTaskModel, user: dict, change: str, *, was: set[int] | None = None) -> None:
     """Push the fresh card to everyone who can see it (and to those who just lost it)."""
     counts = await _card_counts(session, [row.id])
@@ -271,9 +317,15 @@ async def _announce(session: AsyncSession, row: LegalHubTaskModel, user: dict, c
 
 async def _view_tasks(session: AsyncSession, user_id: int, view: str) -> list[LegalHubTaskModel]:
     """Only the rows of one personal view, filtered by the database (indexed columns)."""
-    column = LegalHubTaskModel.assignee_user_id if view == "mine" else LegalHubTaskModel.reviewer_user_id
+    if view == "mine":
+        condition = or_(
+            LegalHubTaskModel.assignee_user_id == user_id,
+            LegalHubTaskModel.co_assignees.any(LegalHubTaskAssigneeModel.user_id == user_id),
+        )
+    else:
+        condition = LegalHubTaskModel.reviewer_user_id == user_id
     rows = await session.scalars(
-        select(LegalHubTaskModel).where(column == user_id)
+        select(LegalHubTaskModel).where(condition)
         .order_by(LegalHubTaskModel.updated_at.desc(), LegalHubTaskModel.id.desc())
     )
     return _visible(list(rows), user_id, view)
@@ -287,6 +339,7 @@ def _visible(rows: list[LegalHubTaskModel], user_id: int, view: str) -> list[Leg
             reviewer_user_id=row.reviewer_user_id,
             user_id=user_id,
             view=view,
+            co_assignee_ids=responsible_ids(row),
         )
     ]
 
@@ -356,11 +409,21 @@ async def create_task(
     if not body.title:
         raise HTTPException(status_code=400, detail="Укажите название задачи")
     uid = _user_id(user)
-    assignee = _positive_user(body.assigneeUserId, "исполнитель") or uid
+    if body.assignees:
+        people = unique_people([person.model_dump() for person in body.assignees])
+    else:
+        people = [{
+            "userId": _positive_user(body.assigneeUserId, "исполнитель") or uid,
+            "name": body.assigneeName,
+            "code": body.assigneeCode,
+        }]
+    responsible = [person["userId"] for person in people]
     reviewer = _positive_user(body.reviewerUserId, "проверяющий")
-    if reviewer is None and assignee != uid:
+    if reviewer is None and uid not in responsible:
         reviewer = uid
-    scope = await _ensure_teammate(session, user, assignee, "Исполнитель")
+    scope = None
+    for target in responsible:
+        scope = await _ensure_teammate(session, user, target, "Исполнитель", scope)
     await _ensure_teammate(session, user, reviewer, "Проверяющий", scope)
     now = datetime.now(timezone.utc)
     row = LegalHubTaskModel(
@@ -368,7 +431,7 @@ async def create_task(
         title=body.title,
         description=body.description,
         status=body.status,
-        assignee_user_id=assignee,
+        assignee_user_id=responsible[0],
         reviewer_user_id=reviewer,
         created_by_user_id=uid,
         project_label=body.projectLabel,
@@ -378,13 +441,12 @@ async def create_task(
         instructions=body.instructions or body.description,
         approval=body.approval,
         board_column=body.boardColumn,
-        assignee_name=body.assigneeName,
-        assignee_code=body.assigneeCode,
         important=body.important,
         due_on=body.dueOn,
         created_at=now,
         updated_at=now,
     )
+    set_responsible(row, people)
     session.add(row)
     for position, label in enumerate(body.checks):
         session.add(LegalHubTaskCheckModel(
@@ -408,16 +470,7 @@ async def create_task(
     ))
     await session.commit()
     await session.refresh(row)
-    await defer(
-        "legal_hub.notify_assignee",
-        authorization=str(user.get("authorization") or ""),
-        assignee_user_id=assignee,
-        actor=public_actor(user),
-        title=row.title,
-        project=row.project_label,
-        due_on=row.due_on.isoformat() if row.due_on else None,
-        kind="assigned",
-    )
+    await _notify(user, row, responsible, "assigned")
     await _announce(session, row, user, "created")
     return _payload(row)
 
@@ -637,6 +690,24 @@ def _ensure_free_move(row: LegalHubTaskModel, data: dict) -> None:
         raise HTTPException(status_code=409, detail=FLOW_ONLY)
 
 
+def _patched_people(row: LegalHubTaskModel, body: TaskPatch, data: dict) -> list[dict] | None:
+    """The new list of responsible people, or None when the request does not touch it."""
+    if body.assignees is not None:
+        return unique_people([person.model_dump() for person in body.assignees])
+    if not {"assigneeUserId", "assigneeName", "assigneeCode"} & data.keys():
+        return None
+    main, *others = responsible_out(row)
+    if "assigneeUserId" in data:
+        assignee = _positive_user(data["assigneeUserId"], "исполнитель")
+        if assignee is None:
+            raise HTTPException(status_code=400, detail="Некорректный исполнитель")
+        main["userId"] = assignee
+    for key, field in (("assigneeName", "name"), ("assigneeCode", "code")):
+        if data.get(key) is not None:
+            main[field] = data[key]
+    return unique_people([main, *others])
+
+
 @router.patch("/tasks/{task_id}")
 async def patch_task(
     task_id: str,
@@ -652,8 +723,11 @@ async def patch_task(
     data = body.model_dump(exclude_unset=True)
     _ensure_free_move(row, data)
     scope = None
-    if data.get("assigneeUserId") is not None:
-        scope = await _ensure_teammate(session, user, data["assigneeUserId"], "Исполнитель")
+    responsible_was = responsible_ids(row)
+    people = _patched_people(row, body, data)
+    for person in people or []:
+        if person["userId"] not in responsible_was:
+            scope = await _ensure_teammate(session, user, person["userId"], "Исполнитель", scope)
     if data.get("reviewerUserId") is not None and not body.clearReviewer:
         await _ensure_teammate(session, user, data["reviewerUserId"], "Проверяющий", scope)
     before = (
@@ -679,17 +753,12 @@ async def patch_task(
     _set("important", "important", "")
     _set("project_label", "projectLabel", "проект")
     _set("project_id", "projectId", "проект")
-    if "assigneeUserId" in data and data["assigneeUserId"] is not None and data["assigneeUserId"] != row.assignee_user_id:
-        edited.append("исполнитель")
-    _set("assignee_name", "assigneeName", "")
-    _set("assignee_code", "assigneeCode", "")
+    if people is not None:
+        set_responsible(row, people)
+        if responsible_ids(row) != responsible_was:
+            edited.append("ответственные" if len(people) > 1 or len(responsible_was) > 1 else "исполнитель")
     if "status" in data and data["status"] is not None:
         row.status = data["status"]
-    if "assigneeUserId" in data:
-        assignee = _positive_user(data["assigneeUserId"], "исполнитель")
-        if assignee is None:
-            raise HTTPException(status_code=400, detail="Некорректный исполнитель")
-        row.assignee_user_id = assignee
     if body.clearReviewer:
         row.reviewer_user_id = None
     elif "reviewerUserId" in data:
@@ -748,24 +817,16 @@ async def patch_task(
     row.updated_at = now
     await session.commit()
     await session.refresh(row)
+    await _notify(user, row, [uid for uid in responsible_ids(row) if uid not in responsible_was], "assigned")
     if body.notifyReview and row.reviewer_user_id is not None:
-        await defer(
-            "legal_hub.notify_assignee",
-            authorization=str(user.get("authorization") or ""),
-            assignee_user_id=row.reviewer_user_id,
-            actor=public_actor(user),
-            title=row.title,
-            project=row.project_label,
-            due_on=row.due_on.isoformat() if row.due_on else None,
-            kind="review",
-        )
+        await _notify(user, row, [row.reviewer_user_id], "review")
     if body.notifyDates and before != after:
         summary = "\n".join(part for part in (
             f"Внутренний срок: {after[0]}" if after[0] else "",
             f"Срок проверки: {after[1]}" if after[1] else "",
             f"Срок клиента: {after[2]}" if after[2] else "",
         ) if part)
-        recipients = {row.assignee_user_id, row.reviewer_user_id or 0}
+        recipients = {*responsible_ids(row), row.reviewer_user_id or 0}
         recipients.discard(_user_id(user))
         recipients.discard(0)
         for recipient in recipients:
@@ -824,7 +885,7 @@ async def add_comment(
     ))
     row.updated_at = now
     await session.commit()
-    recipients = {row.assignee_user_id, row.created_by_user_id}
+    recipients = {*responsible_ids(row), row.created_by_user_id}
     recipients.discard(_user_id(user))
     for recipient in recipients:
         _background(defer(
@@ -1119,7 +1180,7 @@ ACTION_EVENTS = {
 def allowed_actions(row: LegalHubTaskModel, uid: int, lead: bool = False) -> list[str]:
     """What the viewer may do with the task right now (the drawer shows exactly these buttons)."""
     done = (row.board_column or "") == "done"
-    assignee = row.assignee_user_id == uid
+    assignee = uid in responsible_ids(row)
     checker = uid in {row.reviewer_user_id or 0, row.created_by_user_id} or lead
     in_review = row.status in {"associate", "partner", "pending_review", "in_review", "reviewing"}
     out: list[str] = []
@@ -1158,7 +1219,7 @@ async def task_action(
     if body.action not in allowed_actions(row, uid, lead):
         raise HTTPException(status_code=409, detail="Это действие сейчас недоступно для задачи")
     comment = body.comment.strip()
-    notify_user: int | None = None
+    notify_users: list[int] = []
     kind = "assigned"
     if body.action == "take":
         row.status, row.board_column = "progress", "progress"
@@ -1173,23 +1234,30 @@ async def task_action(
         row.status = "partner" if reviewer_leads else "associate"
         row.board_column = row.status
         row.review_on = row.review_on or date.today()
-        notify_user, kind = row.reviewer_user_id, "review"
+        notify_users, kind = [row.reviewer_user_id], "review"
     elif body.action == "return":
         if not comment:
             raise HTTPException(status_code=400, detail="Напишите, что нужно доработать")
         row.status, row.board_column = "changes", "changes"
-        notify_user, kind = row.assignee_user_id, "returned"
+        notify_users, kind = responsible_ids(row), "returned"
     elif body.action == "approve":
         row.board_column = "done"
-        notify_user, kind = row.assignee_user_id, "approved"
+        notify_users, kind = responsible_ids(row), "approved"
     elif body.action == "reassign":
-        if body.userId is None or body.userId == row.assignee_user_id:
+        # One of several hands over only their own place; anybody else replaces the main assignee.
+        people = responsible_out(row)
+        leaving = uid if uid in responsible_ids(row) else row.assignee_user_id
+        if body.userId is None or body.userId == leaving:
             raise HTTPException(status_code=400, detail="Выберите нового исполнителя")
-        await _ensure_teammate(session, user, body.userId, "Исполнитель", scope)
-        row.assignee_user_id = body.userId
-        row.assignee_name, row.assignee_code = "", ""
-        row.status, row.board_column = "todo", "todo"
-        notify_user = body.userId
+        scope = await _ensure_teammate(session, user, body.userId, "Исполнитель", scope)
+        if any(person["userId"] == body.userId for person in people):
+            set_responsible(row, [person for person in people if person["userId"] != leaving])
+        else:
+            newcomer = {"userId": body.userId, "name": _mate_name(user, scope, body.userId), "code": ""}
+            set_responsible(row, [newcomer if person["userId"] == leaving else person for person in people])
+        if len(people) == 1:
+            row.status, row.board_column = "todo", "todo"
+        notify_users = [body.userId]
     now = datetime.now(timezone.utc)
     event_kind, event_text = ACTION_EVENTS[body.action]
     session.add(LegalHubTaskEventModel(
@@ -1213,17 +1281,7 @@ async def task_action(
     row.updated_at = now
     await session.commit()
     await session.refresh(row)
-    if notify_user and notify_user != uid:
-        await defer(
-            "legal_hub.notify_assignee",
-            authorization=str(user.get("authorization") or ""),
-            assignee_user_id=notify_user,
-            actor=public_actor(user),
-            title=row.title,
-            project=row.project_label,
-            due_on=row.due_on.isoformat() if row.due_on else None,
-            kind=kind,
-        )
+    await _notify(user, row, notify_users, kind)
     payload = await _detail(session, row)
     payload["actions"] = allowed_actions(row, uid, lead)
     await _announce(session, row, user, "updated", was=was)
