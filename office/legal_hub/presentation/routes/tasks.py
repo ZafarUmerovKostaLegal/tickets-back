@@ -14,7 +14,7 @@ from backend_common.archive_view import list_zip
 from backend_common.jobs import defer
 from backend_common.media_response import stored_file_headers
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer as defer_column
 from starlette.concurrency import run_in_threadpool
@@ -1164,6 +1164,40 @@ async def patch_check(
     return await _detail(session, row)
 
 
+@router.delete("/tasks/{task_id}/checks/{check_id}")
+async def delete_check(
+    task_id: str,
+    check_id: str,
+    session: AsyncSession = Depends(get_session),
+    user: dict = Depends(require_user),
+):
+    """Remove a checklist item with its comments. Files attached to it stay with the task (Files tab)."""
+    row = await _task_or_404(session, task_id, user)
+    item = await _check_or_404(session, task_id, check_id)
+    now = datetime.now(timezone.utc)
+    await session.execute(delete(LegalHubTaskCheckNoteModel).where(LegalHubTaskCheckNoteModel.check_id == item.id))
+    await session.execute(
+        update(LegalHubTaskFileModel)
+        .where(LegalHubTaskFileModel.task_id == row.id, LegalHubTaskFileModel.check_id == item.id)
+        .values(check_id=None)
+    )
+    session.add(LegalHubTaskEventModel(
+        id=str(uuid4()),
+        task_id=row.id,
+        kind="edited",
+        actor_name=_display(user),
+        actor_user_id=_user_id(user),
+        text=f"Удалил(а) пункт чеклиста: {item.label}"[:500],
+        created_at=now,
+    ))
+    await session.delete(item)
+    row.updated_at = now
+    await session.commit()
+    row = await _task_or_404(session, task_id, user)
+    await _announce(session, row, user, "activity")
+    return await _detail(session, row)
+
+
 @router.post("/tasks/{task_id}/checks/{check_id}/notes", status_code=201)
 async def add_check_note(
     task_id: str,
@@ -1232,8 +1266,12 @@ def allowed_actions(row: LegalHubTaskModel, uid: int, lead: bool = False) -> lis
     reviewer = uid in reviewer_ids(row)
     checker = reviewer or uid == row.created_by_user_id or lead
     in_review = row.status in {"associate", "partner", "pending_review", "in_review", "reviewing"}
-    # With several reviewers every one of them accepts the work; nobody else can accept it for them.
-    may_approve = (reviewer and uid not in approved_ids(row)) if several(row) else checker
+    # Only a reviewer accepts the work (with several, each one once); the author or the team lead accepts it
+    # only when the task has no reviewer at all.
+    if several(row):
+        may_approve = reviewer and uid not in approved_ids(row)
+    else:
+        may_approve = reviewer if reviewer_ids(row) else checker
     out: list[str] = []
     if column == "completed":
         return ["return"] if checker else []

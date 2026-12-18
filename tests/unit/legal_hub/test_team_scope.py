@@ -207,6 +207,20 @@ def test_checker_can_drag_a_card_straight_to_approved(hub):
     assert done["boardColumn"] == "done" and done["history"][-1]["kind"] == "approved"
 
 
+def test_only_the_reviewer_accepts_the_work(hub):
+    task = hub.as_user(PARTNER).task("Lease list", assigneeUserId=12, reviewerUserId=11, status="progress")
+    path, action = f"/tasks/{task['id']}", f"/tasks/{task['id']}/action"
+    # The author is not the reviewer: no «Принять работу», neither before nor after the work is sent.
+    assert "approve" not in hub.ok("GET", path)["actions"]
+    assert hub.call("POST", action, json={"action": "approve"}).status_code == 409
+    hub.as_user(JUNIOR).ok("POST", action, json={"action": "submit"})
+    author = hub.as_user(PARTNER).ok("GET", path)["actions"]
+    assert "approve" not in author and "return" in author
+    assert hub.call("POST", action, json={"action": "approve"}).status_code == 409
+    assert hub.as_user(LAWYER).ok("GET", path)["actions"][:2] == ["approve", "return"]
+    assert hub.ok("POST", action, json={"action": "approve"})["boardColumn"] == "done"
+
+
 def test_project_map_and_stats(hub):
     hub.as_user(PARTNER)
     late = (date.today() - timedelta(days=2)).isoformat()
@@ -344,6 +358,27 @@ def test_task_from_outlook_mail_is_found_by_message_and_conversation(hub):
     assert hub.ok("GET", "/mail-tasks", params={"messageId": "abc@mail.example"})["items"] == []
     assert hub.call("POST", f"/tasks/{task['id']}/mails", json=mail).status_code == 404
     assert hub.ok("GET", "/mail-tasks")["items"] == []
+
+
+def test_checklist_item_can_be_deleted_and_its_file_stays(hub):
+    task = hub.as_user(PARTNER).task("Checklist", assigneeUserId=11, checks=["Read", "Sign"])
+    path = f"/tasks/{task['id']}"
+    read, sign = (item["id"] for item in hub.ok("GET", path)["checks"])
+    hub.ok("POST", f"{path}/checks/{read}/notes", json={"text": "page 3"})
+    hub.ok("POST", f"{path}/files", files={"files": ("memo.pdf", b"%PDF-1 data", "application/pdf")},
+           data={"check_id": read})
+
+    assert hub.as_user(GUEST).call("DELETE", f"{path}/checks/{read}").status_code == 404
+    detail = hub.as_user(LAWYER).ok("DELETE", f"{path}/checks/{read}")
+    assert [item["id"] for item in detail["checks"]] == [sign]
+    assert [f["name"] for f in detail["files"]] == ["memo.pdf"] and detail["files"][0]["checkId"] is None
+    assert detail["history"][-1]["kind"] == "edited" and detail["history"][-1]["text"].endswith("Read")
+    assert hub.call("DELETE", f"{path}/checks/{read}").status_code == 404
+    # An item of another task cannot be deleted through this one.
+    other = hub.as_user(PARTNER).task("Other", assigneeUserId=11, checks=["X"])
+    foreign = hub.ok("GET", f"/tasks/{other['id']}")["checks"][0]["id"]
+    assert hub.call("DELETE", f"{path}/checks/{foreign}").status_code == 404
+    assert len(hub.ok("GET", f"/tasks/{other['id']}")["checks"]) == 1
 
 
 def test_comment_with_file_returns_card_and_file_downloads(hub):
