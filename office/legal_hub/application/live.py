@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from office.legal_hub.application.assignees import responsible_ids
+from office.legal_hub.application.reviewers import reviewer_ids
 from office.legal_hub.infrastructure.config import get_settings
 from office.legal_hub.infrastructure.models import LegalHubTaskModel, LegalHubTeamRosterModel, LegalHubTempAccessModel
 
@@ -28,7 +29,7 @@ def live_url() -> str:
 
 
 def involved(row: LegalHubTaskModel) -> set[int]:
-    return {int(x) for x in (*responsible_ids(row), row.reviewer_user_id, row.created_by_user_id) if x}
+    return {int(x) for x in (*responsible_ids(row), *reviewer_ids(row), row.created_by_user_id) if x}
 
 
 async def audience(session: AsyncSession, people: set[int]) -> set[int]:

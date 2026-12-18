@@ -21,13 +21,14 @@ def test_board_settings_normalize_columns_folders_and_filters():
     })
     assert columns["custom"] == [{"id": "court", "title": "Суд"}]
     assert columns["order"][0] == "done"
-    assert columns["order"][1] == "court"
+    # «Завершено» always follows «Утверждено», wherever that column was moved.
+    assert columns["order"][1:3] == ["completed", "court"]
     assert columns["collapsed"] == ["court"]
     assert "todo" in columns["order"]
 
     saved_before_hold = ["todo", "progress", "waitClient", "waitGov", "associate", "partner", "changes", "done"]
     upgraded = normalize_columns({"order": saved_before_hold})["order"]
-    assert upgraded == ["todo", "progress", "waitClient", "waitGov", "hold", "associate", "partner", "changes", "done"]
+    assert upgraded == ["todo", "progress", "waitClient", "waitGov", "hold", "associate", "partner", "changes", "done", "completed"]
 
     folders = normalize_folders({
         "hideLocked": True,

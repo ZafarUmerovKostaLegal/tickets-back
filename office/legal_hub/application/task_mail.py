@@ -94,6 +94,8 @@ def task_message(kind: str, *, who: str, title: str, project: str, due_on: str |
     if kind == "returned":
         return f"Задача возвращена на доработку: {title}", f"{who} вернул(а) вам задачу «{title}» на доработку.{matter}{when}"
     if kind == "approved":        return f"Работа принята: {title}", f"{who} принял(а) вашу работу по задаче «{title}».{matter}"
+    if kind == "reminder":
+        return f"Напоминание по задаче: {title}", f"{who} напоминает вам о задаче «{title}».{matter}{when}"
     if kind == "dates":
         extra = f"\n{due_on}" if due_on else ""
         return f"Изменены сроки: {title}", f"{who} изменил сроки задачи «{title}».{matter}{extra}"

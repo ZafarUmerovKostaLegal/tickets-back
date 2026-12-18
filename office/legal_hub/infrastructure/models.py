@@ -1,11 +1,32 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from sqlalchemy import BigInteger, Boolean, Date, DateTime, Integer, JSON, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import TypeDecorator
 
 from office.legal_hub.infrastructure.database import Base
+
+
+class UtcDateTime(TypeDecorator):
+    """A moment in time, always handed out with its zone (UTC).
+
+    SQLite keeps no zone: without this a stored 07:00 UTC came back as a bare «07:00», and the browser
+    showed it as local time (5 hours early in Tashkent). The column itself stays `DateTime(timezone=True)`."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if isinstance(value, datetime) and value.tzinfo is not None:
+            return value.astimezone(timezone.utc)
+        return value
+
+    def process_result_value(self, value, dialect):
+        if isinstance(value, datetime) and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
 
 
 class LegalHubTaskModel(Base):
@@ -31,8 +52,8 @@ class LegalHubTaskModel(Base):
     assignee_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     assignee_code: Mapped[str] = mapped_column(String(16), nullable=False, default="")
     due_on: Mapped[date | None] = mapped_column(Date, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
     co_assignees: Mapped[list[LegalHubTaskAssigneeModel]] = relationship(
         "LegalHubTaskAssigneeModel",
@@ -41,6 +62,24 @@ class LegalHubTaskModel(Base):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    reviewer_links: Mapped[list[LegalHubTaskReviewerModel]] = relationship(
+        "LegalHubTaskReviewerModel",
+        primaryjoin="LegalHubTaskModel.id == foreign(LegalHubTaskReviewerModel.task_id)",
+        order_by="LegalHubTaskReviewerModel.position",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+
+class LegalHubTaskReviewerModel(Base):
+    """Reviewers of a task with several of them (the first is also `LegalHubTaskModel.reviewer_user_id`)."""
+
+    __tablename__ = "legal_hub_task_reviewers"
+
+    task_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, index=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class LegalHubTaskAssigneeModel(Base):
@@ -63,8 +102,8 @@ class LegalHubDriveFolderModel(Base):
     name: Mapped[str] = mapped_column(String(300), nullable=False)
     is_hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
+    updated_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
 
 
 class LegalHubDriveFileModel(Base):
@@ -80,8 +119,8 @@ class LegalHubDriveFileModel(Base):
     blob_sha: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     is_hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
+    updated_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
 
 
 class LegalHubDriveZipTicketModel(Base):
@@ -93,7 +132,7 @@ class LegalHubDriveZipTicketModel(Base):
     user: Mapped[dict] = mapped_column(JSON, nullable=False)
     folder_ids: Mapped[list] = mapped_column(JSON, nullable=False)
     file_ids: Mapped[list] = mapped_column(JSON, nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False, index=True)
 
 
 class LegalHubDriveAclModel(Base):
@@ -107,7 +146,7 @@ class LegalHubDriveAclModel(Base):
     level: Mapped[str] = mapped_column(String(20), nullable=False, default="read")
     note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     granted_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    granted_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class DmsMatterModel(Base):
@@ -117,7 +156,7 @@ class DmsMatterModel(Base):
 
     matter_id: Mapped[str] = mapped_column(String(80), primary_key=True)
     client_id: Mapped[str] = mapped_column(String(80), nullable=False, default="", index=True)
-    provisioned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    provisioned_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
     provisioned_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
@@ -130,8 +169,8 @@ class DmsFolderModel(Base):
     parent_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(300), nullable=False)
     created_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True, index=True)
     deleted_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     trash_root_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
 
@@ -152,13 +191,13 @@ class DmsDocumentModel(Base):
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     checked_out_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     checked_out_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    checked_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    checked_out_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
     created_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
     created_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
     updated_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True, index=True)
     deleted_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     trash_root_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
 
@@ -176,7 +215,7 @@ class DmsVersionModel(Base):
     comment: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     created_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
     created_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class DmsAclModel(Base):
@@ -190,7 +229,7 @@ class DmsAclModel(Base):
     level: Mapped[str] = mapped_column(String(16), nullable=False)
     note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     granted_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    granted_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class DmsAccessRequestModel(Base):
@@ -206,15 +245,15 @@ class DmsAccessRequestModel(Base):
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)
     decided_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class DmsAuditModel(Base):
     __tablename__ = "legal_hub_dms_audit"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False, index=True)
     user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     user_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     action: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
@@ -233,7 +272,7 @@ class DmsFavoriteModel(Base):
     kind: Mapped[str] = mapped_column(String(16), primary_key=True)
     target_id: Mapped[str] = mapped_column(String(80), primary_key=True)
     matter_id: Mapped[str] = mapped_column(String(80), nullable=False, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class DmsSettingModel(Base):
@@ -241,7 +280,7 @@ class DmsSettingModel(Base):
 
     key: Mapped[str] = mapped_column(String(80), primary_key=True)
     value: Mapped[dict | list] = mapped_column(JSON, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class LegalHubTaskCommentModel(Base):
@@ -252,7 +291,7 @@ class LegalHubTaskCommentModel(Base):
     author_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
     author_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     text: Mapped[str] = mapped_column(Text, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class LegalHubTaskFileModel(Base):
@@ -265,7 +304,7 @@ class LegalHubTaskFileModel(Base):
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     created_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
     check_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     comment_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
@@ -278,7 +317,7 @@ class LegalHubTaskCheckModel(Base):
     label: Mapped[str] = mapped_column(String(500), nullable=False)
     done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class LegalHubTaskCheckNoteModel(Base):
@@ -287,7 +326,7 @@ class LegalHubTaskCheckNoteModel(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     check_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class LegalHubTaskEventModel(Base):
@@ -299,7 +338,7 @@ class LegalHubTaskEventModel(Base):
     actor_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     actor_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     text: Mapped[str] = mapped_column(String(500), nullable=False, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class LegalHubBoardColumnsModel(Base):
@@ -309,7 +348,7 @@ class LegalHubBoardColumnsModel(Base):
     custom_columns: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     column_order: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     collapsed: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class LegalHubProjectFoldersModel(Base):
@@ -321,7 +360,7 @@ class LegalHubProjectFoldersModel(Base):
     sidebar_order: Mapped[list | None] = mapped_column(JSON, nullable=True)
     archived_clients: Mapped[list | None] = mapped_column(JSON, nullable=True)
     archived_projects: Mapped[list | None] = mapped_column(JSON, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class LegalHubBoardFilterModel(Base):
@@ -336,7 +375,7 @@ class LegalHubBoardFilterModel(Base):
     stream: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     owner: Mapped[str] = mapped_column(String(40), nullable=False, default="")
     priority: Mapped[str] = mapped_column(String(20), nullable=False, default="")
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class LegalHubTeamRosterModel(Base):
@@ -349,7 +388,7 @@ class LegalHubTeamRosterModel(Base):
     partner_user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     member_ids: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     members: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class LegalHubTempAccessModel(Base):
@@ -366,7 +405,7 @@ class LegalHubTempAccessModel(Base):
     granted_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
     granted_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
 
 
 class LegalHubDriveUploadModel(Base):
@@ -382,8 +421,8 @@ class LegalHubDriveUploadModel(Base):
     content_type: Mapped[str] = mapped_column(String(120), nullable=False, default="application/octet-stream")
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     received_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False, index=True)
 
 
 class LegalHubDeletedFileModel(Base):
@@ -403,10 +442,10 @@ class LegalHubDeletedFileModel(Base):
     folder_path: Mapped[str] = mapped_column(Text, nullable=False, default="")
     task_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     created_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
     deleted_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     deleted_by_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    deleted_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False, index=True)
 
 
 class LegalHubTaskMailModel(Base):
@@ -422,4 +461,4 @@ class LegalHubTaskMailModel(Base):
     from_email: Mapped[str] = mapped_column(String(320), nullable=False, default="")
     from_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     linked_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)

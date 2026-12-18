@@ -29,11 +29,12 @@ def task_in_view(
     user_id: int,
     view: str,
     co_assignee_ids: Iterable[int] = (),
+    co_reviewer_ids: Iterable[int] = (),
 ) -> bool:
     if view == "team":
         return True
     if view == "mine":
         return assignee_user_id == user_id or user_id in co_assignee_ids
     if view == "review":
-        return reviewer_user_id == user_id
+        return reviewer_user_id == user_id or user_id in co_reviewer_ids
     raise ValueError(view)

@@ -211,3 +211,117 @@ def test_startup_only_adds_a_table_next_to_existing_tasks():
         assert len(inspect(conn).get_columns("legal_hub_tasks")) == len(columns)
         assert conn.exec_driver_sql("SELECT count(*) FROM legal_hub_task_assignees").scalar() == 0
     assert models.LegalHubTaskAssigneeModel.__tablename__ in inspect(engine).get_table_names()
+
+
+def test_completed_follows_approved(hub, notified):
+    """«Завершено»: after «Утверждено», the result has been sent to the client."""
+    task = hub.as_user(PARTNER).task("Opinion", assignees=[ANNA, IVAN], status="progress")
+    path, action = f"/tasks/{task['id']}", f"/tasks/{task['id']}/action"
+    assert hub.call("PATCH", path, json={"boardColumn": "completed"}).status_code == 409
+    assert "complete" not in hub.as_user(LAWYER).ok("GET", path)["actions"]
+    assert hub.call("POST", action, json={"action": "complete"}).status_code == 409
+
+    hub.as_user(PARTNER).ok("POST", action, json={"action": "approve"})
+    assert hub.as_user(JUNIOR).ok("GET", path)["actions"] == ["complete"]
+    assert hub.as_user(PARTNER).ok("GET", path)["actions"] == ["complete", "return"]
+    notified.clear()
+    done = hub.as_user(JUNIOR).ok("POST", action, json={"action": "complete"})
+    assert done["boardColumn"] == "completed" and done["actions"] == [] and notified == []
+    assert done["history"][-1]["kind"] == "completed"
+    assert hub.as_user(PARTNER).ok("GET", path)["actions"] == ["return"]
+    assert hub.call("PATCH", path, json={"boardColumn": "done"}).status_code == 409
+    assert hub.ok("GET", "/stats")["totals"]["open"] == 0
+
+    returned = hub.ok("POST", action, json={"action": "return", "comment": "Клиент просит правки"})
+    assert (returned["boardColumn"], returned["status"]) == ("changes", "changes")
+
+
+def reviewers(task):
+    return [(person["userId"], person["approved"]) for person in task["reviewers"]]
+
+
+def test_every_reviewer_accepts_and_any_of_them_returns(hub, notified):
+    task = hub.as_user(PARTNER).task("Due diligence", assignees=[IVAN], reviewers=[11, 10], status="progress")
+    path, action = f"/tasks/{task['id']}", f"/tasks/{task['id']}/action"
+    assert reviewers(task) == [(11, False), (10, False)] and task["reviewerUserId"] == 11
+    assert [t["id"] for t in hub.ok("GET", "/tasks?view=review")["items"]] == [task["id"]]
+    assert [t["id"] for t in hub.as_user(LAWYER).ok("GET", "/tasks?view=review")["items"]] == [task["id"]]
+
+    notified.clear()
+    sent = hub.as_user(JUNIOR).ok("POST", action, json={"action": "submit"})
+    assert sent["status"] == "partner"
+    assert sorted(notified) == [("review", 10), ("review", 11)]
+
+    assert hub.as_user(LAWYER).ok("GET", path)["actions"][:2] == ["approve", "return"]
+    first = hub.ok("POST", action, json={"action": "approve"})
+    assert first["boardColumn"] == "partner" and reviewers(first) == [(11, True), (10, False)]
+    assert first["history"][-1]["kind"] == "accepted"
+    assert "approve" not in first["actions"] and "return" in first["actions"]
+
+    # Any reviewer sends it back; after the fixes everybody decides again.
+    back = hub.as_user(PARTNER).ok("POST", action, json={"action": "return", "comment": "Раздел 3"})
+    assert back["status"] == "changes" and reviewers(back) == [(11, False), (10, False)]
+    hub.as_user(JUNIOR).ok("POST", action, json={"action": "submit"})
+    hub.as_user(LAWYER).ok("POST", action, json={"action": "approve"})
+    notified.clear()
+    done = hub.as_user(PARTNER).ok("POST", action, json={"action": "approve"})
+    assert done["boardColumn"] == "done" and reviewers(done) == [(11, True), (10, True)]
+    assert done["history"][-1]["kind"] == "approved" and notified == [("approved", 12)]
+
+
+def test_nobody_accepts_for_the_reviewers(hub, notified):
+    task = hub.as_user(PARTNER).task("Memo", assignees=[{"userId": 10, "name": "Partner A", "code": "PA"}], reviewers=[11, 12])
+    path, action = f"/tasks/{task['id']}", f"/tasks/{task['id']}/action"
+    assert "approve" not in hub.ok("GET", path)["actions"]
+    hub.ok("POST", action, json={"action": "submit"})
+    assert hub.ok("GET", path)["actions"] == ["return", "reassign"]
+    assert hub.call("POST", action, json={"action": "approve"}).status_code == 409
+
+    # An older client replaces only the first reviewer; the list itself can be edited and shortened.
+    assert reviewers(hub.ok("PATCH", path, json={"reviewerUserId": 10})) == [(10, False), (12, False)]
+    assert "роверяющ" in hub.ok("GET", path)["history"][-1]["text"]
+    single = hub.ok("PATCH", path, json={"reviewers": [11]})
+    assert reviewers(single) == [(11, False)] and single["reviewerUserId"] == 11
+    assert hub.ok("PATCH", path, json={"reviewers": []})["reviewerUserId"] is None
+    assert hub.call("PATCH", path, json={"reviewers": [11, 20]}).status_code == 403
+
+
+def test_times_carry_their_zone(hub):
+    """SQLite keeps no zone: a bare time was shown by the browser as local time, 5 hours early in Tashkent."""
+    from datetime import datetime, timezone
+
+    task = hub.as_user(PARTNER).task("Clock", status="todo")
+    hub.ok("POST", f"/tasks/{task['id']}/comments", json={"text": "Готово"})
+    detail = hub.ok("GET", f"/tasks/{task['id']}")
+    stamps = [detail["createdAt"], detail["updatedAt"], *(item["createdAt"] for item in detail["history"] + detail["comments"])]
+    for stamp in stamps:
+        moment = datetime.fromisoformat(stamp)
+        assert moment.utcoffset() is not None, stamp
+        assert abs((datetime.now(timezone.utc) - moment).total_seconds()) < 120, stamp
+
+
+def test_bell_reminds_whoever_the_task_waits_for(hub, notified):
+    task = hub.as_user(PARTNER).task("Reminder", assignees=[ANNA, IVAN], reviewers=[10, 11], status="progress")
+    remind, action = f"/tasks/{task['id']}/remind", f"/tasks/{task['id']}/action"
+    notified.clear()
+
+    sent = hub.ok("POST", remind)
+    assert sent["reminder"] == {"to": "assignee", "count": 2}
+    assert sorted(notified) == [("reminder", 11), ("reminder", 12)]
+    assert sent["history"][-1]["kind"] == "reminded" and "ответственным" in sent["history"][-1]["text"]
+    # Once in ten minutes per person and task.
+    assert hub.call("POST", remind).status_code == 429
+
+    # In review: the reviewers who have not accepted yet, never the sender.
+    hub.as_user(JUNIOR).ok("POST", action, json={"action": "submit"})
+    hub.as_user(LAWYER).ok("POST", action, json={"action": "approve"})
+    notified.clear()
+    again = hub.as_user(JUNIOR).ok("POST", remind)
+    assert again["reminder"] == {"to": "reviewer", "count": 1} and notified == [("reminder", 10)]
+    assert "проверяющему" in again["history"][-1]["text"]
+    assert hub.as_user(PARTNER).call("POST", remind).status_code == 409
+
+    hub.ok("POST", action, json={"action": "approve"})
+    assert hub.as_user(JUNIOR).call("POST", remind).status_code == 409
+    assert hub.as_user(OUTSIDER).call("POST", "/tasks/missing/remind").status_code == 404
+

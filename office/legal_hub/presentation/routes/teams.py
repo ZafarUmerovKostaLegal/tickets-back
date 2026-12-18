@@ -12,12 +12,14 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from office.legal_hub.application.assignees import responsible_ids
+from office.legal_hub.application.reviewers import reviewer_ids
 from office.legal_hub.application.teams import TeamScope, TeamsUnavailable, is_active, load_scope
 from office.legal_hub.infrastructure.database import get_session
 from office.legal_hub.infrastructure.models import (
     LegalHubTaskAssigneeModel,
     LegalHubTaskEventModel,
     LegalHubTaskModel,
+    LegalHubTaskReviewerModel,
     LegalHubTempAccessModel,
 )
 from office.legal_hub.presentation.deps import require_user
@@ -41,7 +43,7 @@ async def scope_or_503(session: AsyncSession, user: dict) -> TeamScope:
 
 
 def is_done(row: LegalHubTaskModel) -> bool:
-    return (row.board_column or "") == "done"
+    return (row.board_column or "") in {"done", "completed"}
 
 
 def stage_of(row: LegalHubTaskModel) -> str:
@@ -60,7 +62,7 @@ def stage_of(row: LegalHubTaskModel) -> str:
 
 def in_scope(row: LegalHubTaskModel, scope: TeamScope) -> bool:
     """Own tasks always; otherwise only tasks of people from the viewer's teams."""
-    people = {*responsible_ids(row), row.reviewer_user_id or 0, row.created_by_user_id}
+    people = {*responsible_ids(row), *reviewer_ids(row), row.created_by_user_id}
     if scope.user_id in people:
         return True
     return bool(people & scope.mates - {0})
@@ -72,6 +74,7 @@ async def scoped_tasks(session: AsyncSession, scope: TeamScope, *, include_archi
         LegalHubTaskModel.assignee_user_id.in_(people),
         LegalHubTaskModel.co_assignees.any(LegalHubTaskAssigneeModel.user_id.in_(people)),
         LegalHubTaskModel.reviewer_user_id.in_(people),
+        LegalHubTaskModel.reviewer_links.any(LegalHubTaskReviewerModel.user_id.in_(people)),
         LegalHubTaskModel.created_by_user_id.in_(people),
     ))
     if not include_archived:
@@ -280,8 +283,8 @@ async def team_stats(session: AsyncSession = Depends(get_session), user: dict = 
             totals["overdue"] += 1
         if row.due_on and today <= row.due_on <= today + timedelta(days=7):
             totals["dueWeek"] += 1
-        if row.reviewer_user_id:
-            people[row.reviewer_user_id]["review"] += 1 if stage == "review" else 0
+        for reviewer in reviewer_ids(row):
+            people[reviewer]["review"] += 1 if stage == "review" else 0
     returned30 = (await session.execute(
         select(LegalHubTaskEventModel.id).where(LegalHubTaskEventModel.kind == "returned", LegalHubTaskEventModel.created_at >= since)
     )).all()

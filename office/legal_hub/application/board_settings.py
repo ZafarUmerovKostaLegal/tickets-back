@@ -12,6 +12,7 @@ BUILTIN_COLUMNS = (
     "partner",
     "changes",
     "done",
+    "completed",
 )
 FOLDER_COLORS = frozenset({"slate", "ink", "accent", "warning", "success", "error"})
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
