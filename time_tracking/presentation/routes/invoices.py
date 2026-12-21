@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import JSONResponse
 
@@ -28,6 +29,7 @@ from application.invoice_service import (
     register_payment,
     record_payment_confirmation_document,
     send_invoice,
+    set_invoice_total,
     sync_payment_status,
     unsend_invoice,
 )
@@ -573,6 +575,47 @@ async def bank_commission_route(
     inv2 = await InvoiceRepository(session).get_with_children(invoice_id)
     assert inv2
     return await invoice_to_dict_async(session, inv2, include_lines=False, include_payments=True)
+
+
+class InvoiceAmountBody(BaseModel):
+    amount: Decimal = Field(gt=0, le=Decimal("1e13"), allow_inf_nan=False)
+
+
+@router.put("/{invoice_id}/amount")
+async def invoice_amount_route(
+    invoice_id: str,
+    body: InvoiceAmountBody,
+    session: AsyncSession = Depends(get_session),
+    actor: int = Depends(invoice_actor_auth_user_id),
+):
+    """Change the invoice total from the registry, in any status but canceled. The PDF is not touched: it is
+    reported as outdated until a new one is uploaded or the previous total is typed back."""
+    inv = await InvoiceRepository(session).get_with_children(invoice_id)
+    if not inv:
+        raise HTTPException(status_code=404, detail="Счёт не найден")
+    if inv.status == "canceled":
+        raise HTTPException(status_code=400, detail="Счёт отменён, сумму изменить нельзя")
+    value = body.amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if value <= 0:
+        raise HTTPException(status_code=400, detail="Сумма счёта должна быть больше нуля")
+    if value != inv.total_amount:
+        previous, previous_status = inv.total_amount, inv.status
+        set_invoice_total(inv, value)
+        session.add(InvoiceAuditLogModel(
+            invoice_id=inv.id,
+            action="amount_changed",
+            detail=json.dumps({
+                "from": str(previous),
+                "to": str(value),
+                "status": [previous_status, inv.status] if inv.status != previous_status else None,
+            }),
+            actor_auth_user_id=actor,
+            created_at=datetime.now(timezone.utc),
+        ))
+        await session.commit()
+        inv = await InvoiceRepository(session).get_with_children(invoice_id)
+        assert inv
+    return await invoice_to_dict_async(session, inv, include_lines=False, include_payments=True)
 
 
 @router.post("/{invoice_id}/mark-viewed")

@@ -298,6 +298,8 @@ class InvoiceRegistryRepository:
                     ).where(TimeTrackingUserModel.auth_user_id.in_(partner_ids))
                 )
                 names_by_user = {int(uid): (name, email) for uid, name, email in name_rows.all()}
+        from application.invoice_service import outdated_pdf_total
+
         out: list[dict[str, str]] = []
         for index, (inv, client_name) in enumerate(loaded, start=1):
             total = inv.total_amount
@@ -321,6 +323,7 @@ class InvoiceRegistryRepository:
                 "billedTo": client_name or "",
                 "currency": (inv.currency or "").strip().upper(),
                 "amount": _money_cell(total),
+                "pdfAmount": _money_cell(printed) if (printed := outdated_pdf_total(inv)) is not None else "",
                 "partnerNote": partner_note,
                 "details": details,
                 "partner": partner,

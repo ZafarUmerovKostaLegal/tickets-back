@@ -54,6 +54,10 @@ class InvoiceModel(Base):
     total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal(0))
     amount_paid: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal(0))
     bank_commission: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    # Total typed in the registry; it wins over the sum of the lines until the lines themselves are edited.
+    manual_total_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    # The total printed in the current PDF, kept from the first amount change until a new PDF is uploaded.
+    pdf_total_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
 
     client_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     internal_note: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -107,6 +107,8 @@ async def replace_invoice_pdf_file(
         content=content,
         uploaded_by_auth_user_id=actor_id,
     )
+    # The new file is taken as matching the invoice: the «PDF is outdated» mark goes out.
+    inv.pdf_total_amount = None
     InvoiceRepository(session).add_audit(
         InvoiceAuditLogModel(
             invoice_id=invoice_id,

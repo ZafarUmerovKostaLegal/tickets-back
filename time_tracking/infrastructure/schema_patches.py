@@ -1488,6 +1488,15 @@ async def apply_invoice_bank_commission_patch(conn: AsyncConnection) -> None:
     await add_columns_if_missing(conn, "time_tracking_invoices", ("bank_commission NUMERIC(18, 4)",))
 
 
+async def apply_invoice_manual_total_patch(conn: AsyncConnection) -> None:
+    """Total edited in the registry and the total printed in the current PDF; only adds nullable columns."""
+    await add_columns_if_missing(
+        conn,
+        "time_tracking_invoices",
+        ("manual_total_amount NUMERIC(18, 4)", "pdf_total_amount NUMERIC(18, 4)"),
+    )
+
+
 REGISTERED_SCHEMA_PATCHES: tuple[tuple[str, object], ...] = (
     ("team_workload", apply_team_workload_schema_patch),
     ("time_manager_clients", apply_time_manager_clients_schema_patch),
@@ -1536,5 +1545,6 @@ REGISTERED_SCHEMA_PATCHES: tuple[tuple[str, object], ...] = (
     ("invoice_registry_usd", apply_invoice_registry_usd_patch),
     ("invoice_pdf_files", apply_invoice_pdf_files_patch),
     ("invoice_bank_commission", apply_invoice_bank_commission_patch),
+    ("invoice_manual_total", apply_invoice_manual_total_patch),
 )
 

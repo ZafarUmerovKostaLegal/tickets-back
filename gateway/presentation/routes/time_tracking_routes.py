@@ -2177,6 +2177,36 @@ async def invoices_registry_status(
     )
 
 
+@router.put("/invoices/{invoice_id}/bank-commission")
+async def invoices_set_bank_commission(
+    invoice_id: str,
+    body: dict = Body(...),
+    user: dict = Depends(require_invoice_role),
+):
+    return await _tt_json(
+        "PUT",
+        f"/invoices/{invoice_id}/bank-commission",
+        json=body,
+        params=_invoice_actor_qs(user),
+        timeout=30.0,
+    )
+
+
+@router.put("/invoices/{invoice_id}/amount")
+async def invoices_set_amount(
+    invoice_id: str,
+    body: dict = Body(...),
+    user: dict = Depends(require_invoice_role),
+):
+    return await _tt_json(
+        "PUT",
+        f"/invoices/{invoice_id}/amount",
+        json=body,
+        params=_invoice_actor_qs(user),
+        timeout=30.0,
+    )
+
+
 @router.post("/invoices/{invoice_id}/mark-viewed")
 async def invoices_mark_viewed(
     invoice_id: str,

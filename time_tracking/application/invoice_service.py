@@ -187,7 +187,8 @@ async def _recalc_invoice_from_lines(session: AsyncSession, inv: InvoiceModel) -
     inv.subtotal = subtotal
     inv.discount_amount = disc_amt
     inv.tax_amount = tax_amt
-    inv.total_amount = total
+    manual = getattr(inv, "manual_total_amount", None)
+    inv.total_amount = _money4(manual) if manual is not None else total
     inv.updated_at = _now_utc()
     paid = await InvoiceRepository(session).sum_payments(inv.id)
     inv.amount_paid = _money4(paid)
@@ -267,6 +268,24 @@ def sync_payment_status(inv: InvoiceModel) -> None:
         inv.status = "partial_paid"
     elif inv.status in ("partial_paid", "paid"):
         inv.status = "viewed" if inv.viewed_at is not None else "sent"
+
+
+def outdated_pdf_total(inv: InvoiceModel) -> Decimal | None:
+    """The total still printed in the invoice PDF when it differs from the invoice, otherwise None."""
+    printed = getattr(inv, "pdf_total_amount", None)
+    if printed is None or _money4(printed) == _money4(inv.total_amount):
+        return None
+    return _money4(printed)
+
+
+def set_invoice_total(inv: InvoiceModel, total: Decimal) -> None:
+    """Replace the invoice total by hand. Lines and payments stay; balance and paid status follow the new total."""
+    if getattr(inv, "pdf_total_amount", None) is None:
+        inv.pdf_total_amount = inv.total_amount
+    inv.manual_total_amount = total
+    inv.total_amount = total
+    sync_payment_status(inv)
+    inv.updated_at = _now_utc()
 
 
 def format_invoice_total_display(amount: Decimal, currency: str) -> str:
@@ -1631,6 +1650,21 @@ async def patch_invoice_draft(
             raise HTTPException(status_code=409, detail="Счёт с таким номером уже существует")
         inv.invoice_number = number
 
+    # Editing what the total is made of brings back the calculated total; dates and notes do not.
+    if getattr(inv, "manual_total_amount", None) is not None and (
+        replace_lines is not None
+        or extra_fixed_fee_specified
+        or any(
+            new is not None and to_decimal(new) != to_decimal(old)
+            for new, old in (
+                (tax_percent, inv.tax_percent),
+                (tax2_percent, inv.tax2_percent),
+                (discount_percent, inv.discount_percent),
+            )
+        )
+    ):
+        inv.manual_total_amount = None
+
     if issue_date:
         inv.issue_date = issue_date
     if due_date:
@@ -2212,6 +2246,7 @@ def invoice_to_dict(
         "totalAmount": float(inv.total_amount),
         "amountPaid": float(paid_display),
         "balanceDue": float(balance_due_val),
+        "pdfTotalAmount": None if (printed := outdated_pdf_total(inv)) is None else float(printed),
         "bankCommission": float(bank_commission_of(inv)) if getattr(inv, "bank_commission", None) is not None else None,
                                                                                                  
         "total_amount": float(inv.total_amount),
