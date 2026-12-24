@@ -90,6 +90,66 @@ def registry_sheet_partner(
     return _initials_for_users(partner_ids, initials_by_user, names_by_user)
 
 
+def invoice_partner_ids(project_ids: list[str], partners_by_project: dict[str, list[int]]) -> list[int]:
+    """Partners of the invoiced projects in the same order as registry_sheet_partner lists them."""
+    out: list[int] = []
+    for project_id in project_ids:
+        for user_id in partners_by_project.get(project_id, []):
+            uid = int(user_id)
+            if uid not in out:
+                out.append(uid)
+    return out
+
+
+def partner_work_shares(
+    partner_ids: list[int],
+    line_authors: list[tuple[int, float]],
+    team_by_partner: dict[int, set[int]],
+) -> dict[int, float]:
+    """Share of each partner in the invoice: the time lines worked by the partner's team
+    (the partner and members of the partner's teams) over all such lines. A line of someone
+    in several of these teams is split between them; lines of people outside every team do not
+    move the shares. Without any team work the invoice is split equally."""
+    if not partner_ids:
+        return {}
+    weights = {pid: 0.0 for pid in partner_ids}
+    for author, amount in line_authors:
+        if not amount or amount <= 0:
+            continue
+        owners = [pid for pid in partner_ids if author == pid or author in team_by_partner.get(pid, set())]
+        for pid in owners:
+            weights[pid] += amount / len(owners)
+    total = sum(weights.values())
+    if total <= 0:
+        return {pid: 1 / len(partner_ids) for pid in partner_ids}
+    return {pid: weight / total for pid, weight in weights.items()}
+
+
+def registry_partner_shares(
+    shares: dict[int, float],
+    initials_by_user: dict[int, str | None],
+    names_by_user: dict[int, tuple[str | None, str | None]] | None = None,
+) -> str:
+    """Shares by partner code, e.g. "AAA=0.7;NFH=0.15;VBG=0.15". Codes match the partner cell;
+    test accounts are left out and the rest is scaled back to the whole invoice. Empty for
+    a single partner."""
+    by_code: dict[str, float] = {}
+    order: list[str] = []
+    for uid, share in shares.items():
+        code = _initials_for_users([uid], initials_by_user, names_by_user)
+        if not code:
+            continue
+        key = code.upper()
+        if key not in by_code:
+            order.append(code)
+            by_code[key] = 0.0
+        by_code[key] += share
+    total = sum(by_code.values())
+    if len(order) < 2 or total <= 0:
+        return ""
+    return ";".join(f"{code}={by_code[code.upper()] / total:.6f}" for code in order)
+
+
 def _seq_sort_key(seq: str) -> tuple[int, str]:
     digits = "".join(ch for ch in (seq or "") if ch.isdigit())
     return (int(digits) if digits else 10**9, seq or "")
@@ -228,6 +288,8 @@ class InvoiceRegistryRepository:
         partners_by_project: dict[str, list[int]] = {}
         initials_by_user: dict[int, str | None] = {}
         names_by_user: dict[int, tuple[str | None, str | None]] = {}
+        line_authors_by_invoice: dict[str, list[tuple[int, float]]] = {}
+        team_by_partner: dict[int, set[int]] = {}
 
         def remember_project(invoice_id: str, project_id: str | None) -> None:
             pid = (project_id or "").strip()
@@ -298,6 +360,36 @@ class InvoiceRegistryRepository:
                     ).where(TimeTrackingUserModel.auth_user_id.in_(partner_ids))
                 )
                 names_by_user = {int(uid): (name, email) for uid, name, email in name_rows.all()}
+            multi = [
+                inv.id for inv, _name in loaded
+                if len(invoice_partner_ids(projects_by_invoice.get(inv.id, []), partners_by_project)) > 1
+            ]
+            if multi:
+                from infrastructure.models import TimeTrackingTeamMemberModel, TimeTrackingTeamModel
+
+                author_stmt = (
+                    select(InvoiceLineItemModel.invoice_id, TimeEntryModel.auth_user_id, InvoiceLineItemModel.line_total)
+                    .join(TimeEntryModel, TimeEntryModel.id == InvoiceLineItemModel.time_entry_id)
+                    .where(InvoiceLineItemModel.invoice_id.in_(multi))
+                )
+                for invoice_id, author, line_total in (await self._s.execute(author_stmt)).all():
+                    if author is None:
+                        continue
+                    try:
+                        amount = float(line_total or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    line_authors_by_invoice.setdefault(str(invoice_id), []).append((int(author), amount))
+                team_stmt = (
+                    select(TimeTrackingTeamModel.partner_auth_user_id, TimeTrackingTeamMemberModel.auth_user_id)
+                    .join(TimeTrackingTeamMemberModel, TimeTrackingTeamMemberModel.team_id == TimeTrackingTeamModel.id)
+                    .where(
+                        TimeTrackingTeamModel.partner_auth_user_id.in_(partner_ids),
+                        TimeTrackingTeamModel.is_archived.is_(False),
+                    )
+                )
+                for partner_uid, member_uid in (await self._s.execute(team_stmt)).all():
+                    team_by_partner.setdefault(int(partner_uid), set()).add(int(member_uid))
         from application.invoice_service import outdated_pdf_total
 
         out: list[dict[str, str]] = []
@@ -316,6 +408,16 @@ class InvoiceRegistryRepository:
                 initials_by_user=initials_by_user,
                 names_by_user=names_by_user,
             )
+            partner_ids_of_invoice = invoice_partner_ids(projects_by_invoice.get(inv.id, []), partners_by_project)
+            partner_shares = registry_partner_shares(
+                partner_work_shares(
+                    partner_ids_of_invoice,
+                    line_authors_by_invoice.get(str(inv.id), []),
+                    team_by_partner,
+                ),
+                initials_by_user,
+                names_by_user,
+            ) if len(partner_ids_of_invoice) > 1 else ""
             out.append({
                 "id": f"sys-{inv.id}",
                 "invoiceId": str(inv.id),
@@ -327,6 +429,7 @@ class InvoiceRegistryRepository:
                 "partnerNote": partner_note,
                 "details": details,
                 "partner": partner,
+                "partnerShares": partner_shares,
                 "issueDate": inv.issue_date.isoformat() if inv.issue_date else "",
                 "dueOrPayment": inv.due_date.isoformat() if inv.due_date else "",
                 "clientNumber": inv.invoice_number or "",

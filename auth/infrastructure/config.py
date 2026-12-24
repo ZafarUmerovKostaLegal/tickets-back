@@ -23,6 +23,11 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("AUTH_MOBILE_REDIRECT_URI", "AZURE_MOBILE_REDIRECT_URI"),
         description="Android/iOS MSAL redirect (msauth://...), allow-listed for POST /auth/exchange.",
     )
+    auth_ios_redirect_uri: str = Field(
+        default="msauth.com.kostalegal.tickets://auth",
+        validation_alias=AliasChoices("AUTH_IOS_REDIRECT_URI", "AZURE_IOS_REDIRECT_URI"),
+        description="iOS MSAL redirect (msauth.<bundle id>://auth), allow-listed for POST /auth/exchange.",
+    )
     auth_redirect_uris_extra: str = Field(
         default="",
         validation_alias=AliasChoices("AUTH_REDIRECT_URIS_EXTRA"),
@@ -49,6 +54,7 @@ class Settings(BaseSettings):
     @field_validator(
         "auth_redirect_uri",
         "auth_mobile_redirect_uri",
+        "auth_ios_redirect_uri",
         "auth_outlook_redirect_uri",
         mode="before",
     )
