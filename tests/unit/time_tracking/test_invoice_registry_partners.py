@@ -102,7 +102,8 @@ def test_system_registry_row_carries_partner_shares(tmp_path, monkeypatch):
     from infrastructure.models_invoices import InvoiceLineItemModel, InvoiceModel
     from infrastructure.repository_invoice_registry import InvoiceRegistryRepository
 
-    async def partners(_session, _access, project_ids, authorization=None):
+    async def partners(_session, _access, project_ids, authorization=None, billing=False):
+        assert billing is True
         return {pid: [1, 2, 3] for pid in project_ids}
 
     async def initials(user_ids):
@@ -152,3 +153,52 @@ def test_system_registry_row_carries_partner_shares(tmp_path, monkeypatch):
         await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_main_admin_is_not_an_invoice_partner_but_still_signs_reports():
+    ensure_service_in_path("time_tracking")
+    from application.project_partner_requirement import user_is_billing_partner, user_satisfies_partner_rule
+    from backend_common.org_access import MAIN_ADMIN_ROLE
+
+    assert user_satisfies_partner_rule(None, "Head of IT", MAIN_ADMIN_ROLE) is True
+    assert user_is_billing_partner(None, "Head of IT", MAIN_ADMIN_ROLE) is False
+    assert user_is_billing_partner(None, None, MAIN_ADMIN_ROLE) is False
+    assert user_is_billing_partner("Managing Partner", None, MAIN_ADMIN_ROLE) is True
+    assert user_is_billing_partner(None, "Партнёр", "Сотрудник") is True
+    assert user_is_billing_partner(None, None, "Партнёр") is True
+    assert user_is_billing_partner(None, "Юрист", "Сотрудник") is False
+
+
+def test_registry_partners_leave_the_main_admin_out(monkeypatch):
+    import asyncio
+
+    ensure_service_in_path("time_tracking")
+    import application.project_partner_users as partner_users
+    from backend_common.org_access import MAIN_ADMIN_ROLE
+
+    class Access:
+        async def list_access_by_project_ids(self, pids):
+            return {pid: [1, 9] for pid in pids}
+
+    class Result:
+        def all(self):
+            return [(1, "Partner"), (9, None)]
+
+    class Session:
+        async def execute(self, _stmt):
+            return Result()
+
+    async def hints(_authorization):
+        return {9: {"position": "Head of IT", "role": MAIN_ADMIN_ROLE}}
+
+    monkeypatch.setattr(partner_users, "fetch_auth_user_partner_hints_by_id", hints)
+    monkeypatch.setattr(partner_users, "get_partners_by_projects", lambda *_a: None)
+    monkeypatch.setattr(partner_users, "set_partners_by_projects", lambda *_a: None)
+
+    async def run(billing):
+        return await partner_users.list_partner_auth_user_ids_by_projects(
+            Session(), Access(), ["p1"], authorization="Bearer x", billing=billing,
+        )
+
+    assert asyncio.run(run(False)) == {"p1": [1, 9]}
+    assert asyncio.run(run(True)) == {"p1": [1]}

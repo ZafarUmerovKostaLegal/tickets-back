@@ -13,7 +13,7 @@ from infrastructure.azure_ad import (
 
 MOBILE = "msauth://com.kostalegal.tickets/QWv/YpjNHWz0oXRS6wMEogdvvn0="
 WEB = "https://tickets.example.com/api/v1/auth/azure/callback"
-IOS = "msauth.com.kostalegal.tickets://auth"
+IOS = "msauth.com.kostalegal.tickets://auth/callback"
 
 
 def test_normalize_keeps_msauth_equals():

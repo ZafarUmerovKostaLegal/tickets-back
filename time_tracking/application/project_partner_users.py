@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.auth_user_directory import fetch_auth_user_partner_hints_by_id
-from application.project_partner_requirement import user_satisfies_partner_rule
+from application.project_partner_requirement import user_is_billing_partner, user_satisfies_partner_rule
 from infrastructure.auth_directory_cache import get_partners_by_projects, set_partners_by_projects
 from infrastructure.models import TimeTrackingUserModel
 from infrastructure.repository_access import UserProjectAccessRepository
@@ -32,12 +32,16 @@ async def list_partner_auth_user_ids_by_projects(
     project_ids: list[str],
     *,
     authorization: str | None = None,
+    billing: bool = False,
 ) -> dict[str, list[int]]:
-    """Партнёры по нескольким проектам за 1 проход (без N+1 auth/users + access)."""
+    """Партнёры по нескольким проектам за 1 проход (без N+1 auth/users + access).
+    billing=True: партнёры счёта, без главного администратора, если он не партнёр по должности."""
     pids = sorted({str(p).strip() for p in project_ids if str(p).strip()})
     if not pids:
         return {}
-    cached = get_partners_by_projects(pids, authorization)
+    rule = user_is_billing_partner if billing else user_satisfies_partner_rule
+    cache_ids = [*pids, "\0billing"] if billing else pids
+    cached = get_partners_by_projects(cache_ids, authorization)
     if cached is not None:
         return cached
     access_by_project = await access_repo.list_access_by_project_ids(pids)
@@ -61,12 +65,12 @@ async def list_partner_auth_user_ids_by_projects(
         for uid in access_by_project.get(pid, []):
             uid_i = int(uid)
             hint = auth_hints.get(uid_i) or {}
-            if user_satisfies_partner_rule(
+            if rule(
                 by_uid.get(uid_i),
                 hint.get("position"),
                 hint.get("role"),
             ):
                 partners.append(uid_i)
         out[pid] = sorted(set(partners))
-    set_partners_by_projects(pids, authorization, out)
+    set_partners_by_projects(cache_ids, authorization, out)
     return out

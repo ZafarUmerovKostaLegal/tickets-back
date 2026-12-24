@@ -40,6 +40,25 @@ def org_role_indicates_partner(role: str | None) -> bool:
     return False
 
 
+def org_role_is_partner(role: str | None) -> bool:
+    """Партнёр по самой роли: «Главный администратор» без партнёрской должности партнёром не считается."""
+    if not role or not str(role).strip() or is_main_admin(role):
+        return False
+    return org_role_indicates_partner(role)
+
+
+def user_is_billing_partner(
+    tt_position: str | None,
+    auth_position: str | None,
+    auth_org_role: str | None,
+) -> bool:
+    """Партнёр счёта (колонка «Партнёр» реестра, деление выручки): по должности или по партнёрской роли.
+    Главный администратор подписывает отчёты наравне с партнёрами, но партнёром счёта не становится."""
+    if job_title_indicates_partner(merged_position_tt_auth(tt_position, auth_position)):
+        return True
+    return org_role_is_partner(auth_org_role)
+
+
 def merged_position_tt_auth(tt_position: str | None, auth_position: str | None) -> str | None:
 
     if tt_position is not None and str(tt_position).strip():

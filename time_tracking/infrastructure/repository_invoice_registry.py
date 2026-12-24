@@ -346,6 +346,7 @@ class InvoiceRegistryRepository:
                     UserProjectAccessRepository(self._s),
                     project_ids,
                     authorization=authorization,
+                    billing=True,
                 )
             partner_ids = sorted({int(uid) for group in partners_by_project.values() for uid in group})
             if partner_ids:
