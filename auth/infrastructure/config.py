@@ -24,7 +24,7 @@ class Settings(BaseSettings):
         description="Android/iOS MSAL redirect (msauth://...), allow-listed for POST /auth/exchange.",
     )
     auth_ios_redirect_uri: str = Field(
-        default="msauth.com.kostalegal.tickets://auth/callback",
+        default="msauth.com.kostalegal.tickets://auth",
         validation_alias=AliasChoices("AUTH_IOS_REDIRECT_URI", "AZURE_IOS_REDIRECT_URI"),
         description="iOS MSAL redirect (msauth.<bundle id>://auth), allow-listed for POST /auth/exchange.",
     )
