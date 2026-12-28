@@ -1,15 +1,44 @@
 from types import SimpleNamespace
 
-from presentation.deps import is_reimbursement_payment_confirmer
+import pytest
 
 
-def test_testeracc_has_same_confirmer_rights_as_aakhmadjonov(monkeypatch):
+@pytest.fixture
+def can_confirm(monkeypatch):
+    from presentation import deps
+
     monkeypatch.setattr(
-        "presentation.deps.get_settings",
-        lambda: SimpleNamespace(expense_payment_confirmer_email="aakhmadjonov@kostalegal.com"),
+        deps,
+        "get_settings",
+        lambda: SimpleNamespace(expense_payment_confirmer_email="extra@kostalegal.com"),
     )
-    assert is_reimbursement_payment_confirmer({"email": "aakhmadjonov@kostalegal.com"}) is True
-    assert is_reimbursement_payment_confirmer({"email": "testeracc@kostalegal.com"}) is True
-    assert is_reimbursement_payment_confirmer({"email": "testeracc@example.com"}) is True
-    assert is_reimbursement_payment_confirmer({"email": None, "display_name": "testeracc"}) is True
-    assert is_reimbursement_payment_confirmer({"email": "oidrisova@kostalegal.com"}) is False
+    return deps.is_reimbursement_payment_confirmer
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "aakhmadjonov@kostalegal.com",
+        "tester@kostalegal.com",
+        " Tester@KostaLegal.com ",
+        "extra@kostalegal.com",
+    ],
+)
+def test_listed_emails_confirm_payment(can_confirm, email):
+    assert can_confirm({"email": email}) is True
+
+
+@pytest.mark.parametrize(
+    "user",
+    [
+        {"email": "testeracc@kostalegal.com"},
+        {"email": "tester@example.com"},
+        {"email": "aakhmadjonov.extra@kostalegal.com"},
+        {"email": "oidrisova@kostalegal.com", "display_name": "tester"},
+        {"email": None, "display_name": "tester@kostalegal.com"},
+        {"email": ""},
+        {},
+    ],
+)
+def test_only_the_exact_email_counts(can_confirm, user):
+    assert can_confirm(user) is False

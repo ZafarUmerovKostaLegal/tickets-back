@@ -168,6 +168,50 @@ async def _load_project_payments(
     return out
 
 
+async def _load_project_billable_hours(
+    session: AsyncSession,
+    date_from: date,
+    date_to: date,
+    project_ids: set[str],
+) -> dict[str, float]:
+    """Billable hours of everyone on the project, regardless of the viewer's filters."""
+    if not project_ids:
+        return {}
+    cond = _base_entry_conditions(
+        date_from,
+        date_to,
+        None,
+        sorted(project_ids),
+        None,
+        include_fixed_fee=True,
+    )
+    r = await session.execute(
+        select(TimeEntryModel.project_id, func.coalesce(func.sum(TimeEntryModel.hours), 0))
+        .where(*cond, TimeEntryModel.is_billable.is_(True))
+        .group_by(TimeEntryModel.project_id)
+    )
+    return {str(pid): _hours(_d(hours)) for pid, hours in r.all()}
+
+
+def _apply_project_payments(
+    slots: list[dict[str, Any]],
+    payments: dict[str, tuple[Decimal, str]],
+    project_hours: dict[str, float],
+) -> None:
+    """Give each row its share of the project payment by billable hours of the whole project."""
+    for slot in slots:
+        slot["payment_currency"] = slot["currency"]
+        pid = str(slot.get("project_id") or "")
+        pay_info = payments.get(pid)
+        denom = float(project_hours.get(pid) or 0)
+        if not pay_info or denom <= 0:
+            continue
+        pay_amt, pay_cur = pay_info
+        share = min(1.0, float(slot.get("billable_hours") or 0) / denom)
+        slot["payment"] = round(float(_money(pay_amt)) * share, 2)
+        slot["payment_currency"] = pay_cur
+
+
 async def _load_entries(
     session: AsyncSession,
     q: LaborStatisticsQuery,
@@ -310,24 +354,35 @@ def _build_charts(
             for name, v in items
         ]
 
-    client_pay: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        cid = str(row.get("client_id") or "")
-        if not cid:
-            continue
-        slot = client_pay.setdefault(
-            cid,
-            {
-                "name": row.get("client_name") or "—",
-                "hours": 0.0,
-                "payment": 0.0,
-                "billable_amount": 0.0,
-                "currency": row.get("currency") or "USD",
-            },
-        )
-        slot["hours"] += float(row.get("hours") or 0)
-        slot["payment"] += float(row.get("payment") or 0)
-        slot["billable_amount"] += float(row.get("billable_amount") or 0)
+    def money_by(key_of) -> dict[tuple[str, str], dict[str, float]]:
+        acc: dict[tuple[str, str], dict[str, float]] = {}
+
+        def slot(key: str, currency: str) -> dict[str, float]:
+            return acc.setdefault(
+                (key, currency),
+                {"hours": 0.0, "billable_hours": 0.0, "billable_amount": 0.0, "payment": 0.0},
+            )
+
+        for row in rows:
+            key = key_of(row)
+            if key is None:
+                continue
+            accrued = slot(key, _row_currency(row))
+            accrued["hours"] += float(row.get("hours") or 0)
+            accrued["billable_hours"] += float(row.get("billable_hours") or 0)
+            accrued["billable_amount"] += float(row.get("billable_amount") or 0)
+            payment = float(row.get("payment") or 0)
+            if payment:
+                slot(key, _row_payment_currency(row))["payment"] += payment
+        return acc
+
+    client_names = {
+        str(row.get("client_id")): row.get("client_name") or "—" for row in rows if row.get("client_id")
+    }
+    client_pay = [
+        {"name": client_names[cid], "currency": currency, **values}
+        for (cid, currency), values in money_by(lambda row: str(row.get("client_id") or "") or None).items()
+    ]
 
     hours_vs_payment = [
         {
@@ -337,11 +392,11 @@ def _build_charts(
             "billable_amount": round(v["billable_amount"], 2),
             "currency": v["currency"],
         }
-        for v in sorted(client_pay.values(), key=lambda x: x["payment"], reverse=True)[:12]
+        for v in sorted(client_pay, key=lambda x: x["payment"], reverse=True)[:12]
     ]
 
     efficiency = []
-    for v in client_pay.values():
+    for v in client_pay:
         h = float(v["hours"] or 0)
         pay = float(v["payment"] or 0)
         if h <= 0:
@@ -368,39 +423,21 @@ def _build_charts(
             "hours": round(hrs, 2),
         })
 
-    team_finance: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        tid = str(row.get("team_id") or "") or "_none"
-        slot = team_finance.setdefault(
-            tid,
-            {
-                "team_id": str(row.get("team_id") or ""),
-                "team_name": str(row.get("team_name") or "—") or "—",
-                "hours": 0.0,
-                "billable_hours": 0.0,
-                "billable_amount": 0.0,
-                "paid_amount": 0.0,
-                "currency": row.get("currency") or "USD",
-            },
-        )
-        slot["hours"] += float(row.get("hours") or 0)
-        slot["billable_hours"] += float(row.get("billable_hours") or 0)
-        slot["billable_amount"] += float(row.get("billable_amount") or 0)
-        slot["paid_amount"] += float(row.get("payment") or 0)
-        if float(row.get("payment") or 0) > 0 or float(row.get("billable_amount") or 0) > 0:
-            slot["currency"] = row.get("currency") or slot["currency"]
-
+    team_names = {str(row.get("team_id") or ""): str(row.get("team_name") or "") or "—" for row in rows}
+    team_finance = money_by(lambda row: str(row.get("team_id") or ""))
     by_teams_finance = [
         {
-            "team_id": v["team_id"],
-            "team_name": v["team_name"],
+            "team_id": tid,
+            "team_name": team_names[tid],
             "hours": round(v["hours"], 2),
             "billable_hours": round(v["billable_hours"], 2),
             "billable_amount": round(v["billable_amount"], 2),
-            "paid_amount": round(v["paid_amount"], 2),
-            "currency": v["currency"],
+            "paid_amount": round(v["payment"], 2),
+            "currency": currency,
         }
-        for v in sorted(team_finance.values(), key=lambda x: x["billable_amount"], reverse=True)
+        for (tid, currency), v in sorted(
+            team_finance.items(), key=lambda item: item[1]["billable_amount"], reverse=True
+        )
     ]
 
     return {
@@ -419,29 +456,74 @@ def _build_charts(
     }
 
 
-def _build_kpi(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def _row_currency(row: dict[str, Any]) -> str:
+    return str(row.get("currency") or "USD")
+
+
+def _row_payment_currency(row: dict[str, Any]) -> str:
+    return str(row.get("payment_currency") or row.get("currency") or "USD")
+
+
+def _build_kpi(
+    rows: list[dict[str, Any]],
+    package_fees: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """Amounts in different currencies are never added together: see by_currency."""
+    fees = {cur: fee for cur, fee in (package_fees or {}).items() if fee}
     total_hours = sum(float(r.get("hours") or 0) for r in rows)
     billable_hours = sum(float(r.get("billable_hours") or 0) for r in rows)
-    paid_amount = sum(float(r.get("payment") or 0) for r in rows)
-    billable_amount = sum(float(r.get("billable_amount") or 0) for r in rows)
-    paid_currency = next(
-        (str(r.get("currency") or "USD") for r in rows if float(r.get("payment") or 0) > 0),
-        next(
-            (str(r.get("currency") or "USD") for r in rows if float(r.get("billable_amount") or 0) > 0),
-            "USD",
-        ),
-    )
-    return {
+    accrued: dict[str, float] = defaultdict(float)
+    paid: dict[str, float] = defaultdict(float)
+    accrued_hours: dict[str, float] = defaultdict(float)
+    paid_hours: dict[str, float] = defaultdict(float)
+    for row in rows:
+        hours = float(row.get("billable_hours") or 0)
+        accrued[_row_currency(row)] += float(row.get("billable_amount") or 0)
+        accrued_hours[_row_currency(row)] += hours
+        paid[_row_payment_currency(row)] += float(row.get("payment") or 0)
+        paid_hours[_row_payment_currency(row)] += hours
+    for cur, fee in fees.items():
+        accrued[cur] += fee
+
+    used = sorted({c for c, v in accrued.items() if v} | {c for c, v in paid.items() if v})
+    mixed = len(used) > 1
+
+    def main(amounts: dict[str, float], hours: dict[str, float], fallback: str) -> str:
+        with_money = [c for c in sorted(amounts) if amounts[c]]
+        return max(with_money, key=lambda c: hours.get(c, 0.0)) if with_money else fallback
+
+    billable_currency = main(accrued, accrued_hours, used[0] if used else "USD")
+    paid_currency = main(paid, paid_hours, billable_currency)
+
+    def per_hour(amount: float, hours: float) -> float:
+        return round(amount / hours, 2) if hours > 0 else 0.0
+
+    kpi = {
         "total_hours": round(total_hours, 2),
         "billable_hours": round(billable_hours, 2),
         "non_billable_hours": round(max(0.0, total_hours - billable_hours), 2),
-        "paid_amount": round(paid_amount, 2),
+        "paid_amount": round(paid[paid_currency], 2),
         "paid_currency": paid_currency,
-        "rate_per_hour": round(paid_amount / billable_hours, 2) if billable_hours > 0 else 0.0,
-        "billable_amount": round(billable_amount, 2),
-        "billable_currency": paid_currency,
-        "accrued_rate_per_hour": round(billable_amount / billable_hours, 2) if billable_hours > 0 else 0.0,
+        "rate_per_hour": per_hour(
+            paid[paid_currency], paid_hours[paid_currency] if mixed else billable_hours
+        ),
+        "billable_amount": round(accrued[billable_currency], 2),
+        "billable_currency": billable_currency,
+        "accrued_rate_per_hour": per_hour(
+            accrued[billable_currency], accrued_hours[billable_currency] if mixed else billable_hours
+        ),
+        "by_currency": [
+            {
+                "currency": cur,
+                "billable_amount": round(accrued.get(cur, 0.0), 2),
+                "paid_amount": round(paid.get(cur, 0.0), 2),
+            }
+            for cur in used
+        ],
     }
+    if fees:
+        kpi["package_fees"] = round(fees.get(billable_currency, 0.0), 2)
+    return kpi
 
 
 async def build_labor_statistics(
@@ -496,13 +578,13 @@ async def build_labor_statistics(
         date_to=q.date_to,
         tasks_map=tasks_map,
     )
-    package_fees_total = 0.0
+    package_fees: dict[str, float] = defaultdict(float)
     for pid, summaries in package_months_by_project.items():
         p = projects_map.get(pid)
         if not p:
             continue
         for s in summaries:
-            package_fees_total += float(s.package_fee)
+            package_fees[(p.currency or "USD").strip() or "USD"] += float(s.package_fee)
 
     access_repo = UserProjectAccessRepository(session)
     partners_by_project: dict[str, list[int]] = {}
@@ -610,36 +692,16 @@ async def build_labor_statistics(
         if e.is_billable:
             daily_acc[dkey]["billable"] += _hours(h)
 
-    project_billable: dict[str, float] = defaultdict(float)
-    for slot in buckets.values():
-        pid = str(slot.get("project_id") or "")
-        project_billable[pid] += float(slot.get("billable_hours") or 0)
-
-    for slot in buckets.values():
-        pid = str(slot.get("project_id") or "")
-        pay_info = payments_by_project.get(pid)
-        if not pay_info:
-            continue
-        pay_amt, pay_cur = pay_info
-        denom = project_billable.get(pid) or 0.0
-        if denom <= 0:
-            continue
-        share = float(slot.get("billable_hours") or 0) / denom
-        slot["payment"] = round(float(_money(pay_amt)) * share, 2)
-        slot["currency"] = pay_cur
+    project_hours = await _load_project_billable_hours(
+        session, q.date_from, q.date_to, set(payments_by_project)
+    )
+    _apply_project_payments(list(buckets.values()), payments_by_project, project_hours)
 
     for slot in buckets.values():
         slot["billable_amount"] = round(float(slot.get("billable_amount") or 0), 2)
 
     all_rows = list(buckets.values())
-    kpi = _build_kpi(all_rows)
-    if package_fees_total:
-        kpi["package_fees"] = round(package_fees_total, 2)
-        kpi["billable_amount"] = round(float(kpi.get("billable_amount") or 0) + package_fees_total, 2)
-        if float(kpi.get("billable_hours") or 0) > 0:
-            kpi["accrued_rate_per_hour"] = round(
-                float(kpi["billable_amount"]) / float(kpi["billable_hours"]), 2
-            )
+    kpi = _build_kpi(all_rows, package_fees)
 
     daily = []
     for dkey in sorted(daily_acc.keys()):
@@ -787,7 +849,9 @@ async def export_labor_statistics(
             "Период": row.get("period_label"),
             "Часы": row.get("hours"),
             "Начислено": row.get("billable_amount"),
+            "Валюта": _row_currency(row),
             "Оплата": row.get("payment"),
+            "Валюта оплаты": _row_payment_currency(row),
             "Оплата за час": _row_rate(float(row.get("payment") or 0), float(row.get("billable_hours") or 0)),
         })
 

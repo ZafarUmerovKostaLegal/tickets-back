@@ -1562,6 +1562,18 @@ async def reports_partner_confirmation_confirmed(
     )
 
 
+@router.get("/reports/partner-confirmations/{request_id}/history")
+async def reports_partner_confirmation_history(
+    request_id: str,
+    _: dict = Depends(require_reports_view_role),
+):
+    return await _tt_json(
+        "GET",
+        f"/reports/partner-confirmations/{request_id}/history",
+        timeout=30.0,
+    )
+
+
 @router.get("/reports/partner-confirmations/{request_id}/comments")
 async def reports_partner_confirmation_comments_list(
     request_id: str,
