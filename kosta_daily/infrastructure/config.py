@@ -63,6 +63,12 @@ class Settings(BaseSettings):
         default="com.kostalegal.tickets",
         validation_alias=AliasChoices("APNS_BUNDLE_ID"),
     )
+    # Opens encrypted chats right after sign-in on any device (application/server_keys.py).
+    # Empty: employees confirm a new device themselves. Losing it loses no chats while devices keep their keys.
+    chat_e2e_server_secret: str = Field(
+        default="",
+        validation_alias=AliasChoices("CHAT_E2E_SERVER_SECRET"),
+    )
     max_message_length: int = 4000
     media_path: str = Field(
         default="/app/media",

@@ -269,6 +269,18 @@ class ChatE2eBackupModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class ChatE2eServerKeyModel(Base):
+    """Private key sealed with the server secret. Append-only, the newest row is in use."""
+
+    __tablename__ = "chat_e2e_server_keys"
+
+    id: Mapped[int] = mapped_column(_AUTO_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    sealed: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class ChatE2eDeviceRequestModel(Base):
     """A new device asking for the employee's key, answered by one of their own devices.
 

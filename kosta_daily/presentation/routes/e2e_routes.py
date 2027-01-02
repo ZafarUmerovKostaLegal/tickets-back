@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from application.server_keys import open_user_secret, seal_user_secret, secret_matches, server_keys_enabled
+from infrastructure.config import get_settings
 from infrastructure.database import get_session
 from infrastructure.e2e_repository import ENCRYPTABLE_ROOM_TYPES, E2eRepository
 from infrastructure.models import ChatE2eDeviceRequestModel
@@ -38,12 +40,17 @@ class CompanyKeyIn(BaseModel):
 
 class UserKeyIn(BaseModel):
     publicKey: PublicKey
-    escrow: Sealed
+    escrow: Sealed | None = None
     backup: Sealed | None = None
 
 
 class BackupIn(BaseModel):
     backup: Sealed
+
+
+class ServerKeyIn(BaseModel):
+    # Base64 PKCS#8 of a P-256 private key.
+    secret: Annotated[str, Field(min_length=40, max_length=400, pattern=_B64)]
 
 
 class DeviceRequestIn(BaseModel):
@@ -93,6 +100,39 @@ def _require_manager(employee: CurrentEmployee) -> None:
         raise HTTPException(status_code=403, detail="Ключом компании управляет только главный администратор")
 
 
+def _server_secret() -> str | None:
+    secret = get_settings().chat_e2e_server_secret
+    return secret if server_keys_enabled(secret) else None
+
+
+async def _encryption_on(repo: E2eRepository) -> bool:
+    return _server_secret() is not None or await repo.company_key() is not None
+
+
+async def _opened_server_key(repo: E2eRepository, user_id: int) -> str | None:
+    server_secret = _server_secret()
+    sealed = (await repo.server_keys(user_id)).get(user_id) if server_secret else None
+    return open_user_secret(server_secret, user_id, sealed) if server_secret and sealed else None
+
+
+async def _keep_server_key(session: AsyncSession, user_id: int, secret: str, actor_id: int) -> dict:
+    repo = E2eRepository(session)
+    server_secret = _server_secret()
+    if server_secret is None:
+        raise HTTPException(status_code=409, detail="Сервер не хранит ключи чатов")
+    row = await repo.user_key(user_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Ключ ещё не создан")
+    if not secret_matches(secret, row.public_key):
+        raise HTTPException(status_code=400, detail="Это не ключ сотрудника")
+    if await _opened_server_key(repo, user_id) is None:
+        repo.add_server_key(user_id, seal_user_secret(server_secret, user_id, secret), actor_id=actor_id)
+        await session.commit()
+        # The employee's other devices may be waiting for it.
+        await _notify([user_id])
+    return {"ok": True}
+
+
 async def _commit_or_conflict(session: AsyncSession, detail: str) -> None:
     try:
         await session.commit()
@@ -118,6 +158,8 @@ async def status(session: Session, employee: Employee) -> dict:
         "companyKey": company.public_key if company else None,
         "publicKey": mine.public_key if mine else None,
         "backup": await repo.latest_backup(employee.id) if mine else None,
+        "autoKeys": _server_secret() is not None,
+        "serverKey": await _opened_server_key(repo, employee.id) is not None if mine else False,
     }
 
 
@@ -142,15 +184,32 @@ async def create_company_key(body: CompanyKeyIn, session: Session, employee: Emp
 @router.post("/me", status_code=201)
 async def create_my_key(body: UserKeyIn, session: Session, employee: Employee) -> dict:
     repo = E2eRepository(session)
-    if await repo.company_key() is None:
+    if not await _encryption_on(repo):
         raise HTTPException(status_code=409, detail="Сначала администратор должен создать ключ компании")
+    if body.escrow is None and await repo.company_key() is not None:
+        raise HTTPException(status_code=400, detail="Нет копии ключа для компании. Обновите страницу")
     detail = "Ключ уже создан на другом устройстве. Введите код восстановления"
     if await repo.user_key(employee.id):
         raise HTTPException(status_code=409, detail=detail)
-    repo.add_user_key(employee.id, public_key=body.publicKey, escrow=body.escrow, backup=body.backup)
+    repo.add_user_key(employee.id, public_key=body.publicKey, escrow=body.escrow or "", backup=body.backup)
     await _commit_or_conflict(session, detail)
     await _notify(await repo.colleague_ids(employee.id))
     return {"ok": True}
+
+
+@router.post("/me/server-key", status_code=201)
+async def keep_my_key(body: ServerKeyIn, session: Session, employee: Employee) -> dict:
+    """A device that has the key hands it over, so the employee's next devices get it by signing in."""
+    return await _keep_server_key(session, employee.id, body.secret, employee.id)
+
+
+@router.post("/me/server-key/open")
+async def open_my_key(session: Session, employee: Employee) -> dict:
+    """The employee's own key. POST, so that no cache on the way keeps the answer."""
+    secret = await _opened_server_key(E2eRepository(session), employee.id)
+    if secret is None:
+        raise HTTPException(status_code=404, detail="На сервере ещё нет вашего ключа")
+    return {"secret": secret}
 
 
 @router.post("/me/backup", status_code=201)
@@ -292,7 +351,7 @@ async def room_state(room_id: int, session: Session, employee: Employee) -> dict
     if room is None or await chat.is_member(employee.id, room_id) is None:
         raise HTTPException(status_code=404, detail="Чат не найден")
     repo = E2eRepository(session)
-    if room.room_type not in ENCRYPTABLE_ROOM_TYPES or await repo.company_key() is None:
+    if room.room_type not in ENCRYPTABLE_ROOM_TYPES or not await _encryption_on(repo):
         return {"supported": False, "epoch": 0, "stale": False, "members": []}
     state = await repo.room_state(room_id)
     return {
@@ -310,7 +369,7 @@ async def create_epoch(room_id: int, body: EpochIn, session: Session, employee: 
     if room is None or await chat.is_member(employee.id, room_id) is None:
         raise HTTPException(status_code=404, detail="Чат не найден")
     repo = E2eRepository(session)
-    if room.room_type not in ENCRYPTABLE_ROOM_TYPES or await repo.company_key() is None:
+    if room.room_type not in ENCRYPTABLE_ROOM_TYPES or not await _encryption_on(repo):
         raise HTTPException(status_code=400, detail="Этот чат не шифруется")
     detail = "Состав или ключ чата изменился"
     state = await repo.room_state(room_id)
@@ -328,7 +387,16 @@ async def create_epoch(room_id: int, body: EpochIn, session: Session, employee: 
 @router.get("/users")
 async def users_with_keys(session: Session, employee: Employee) -> dict:
     _require_manager(employee)
-    return {"userIds": await E2eRepository(session).user_ids_with_keys()}
+    repo = E2eRepository(session)
+    user_ids = await repo.user_ids_with_keys()
+    server_secret = _server_secret()
+    waiting: list[int] = []
+    if server_secret:
+        kept = await repo.server_keys()
+        waiting = [
+            uid for uid in user_ids if uid not in kept or open_user_secret(server_secret, uid, kept[uid]) is None
+        ]
+    return {"userIds": user_ids, "withoutServerKey": waiting}
 
 
 @router.get("/users/{user_id}/escrow")
@@ -336,9 +404,16 @@ async def user_escrow(user_id: int, session: Session, employee: Employee) -> dic
     """The employee key sealed to the company key; useless without the offline private half."""
     _require_manager(employee)
     row = await E2eRepository(session).user_key(user_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="У сотрудника ещё нет ключа")
+    if row is None or not row.escrow:
+        raise HTTPException(status_code=404, detail="Копии ключа сотрудника для компании нет")
     return {"publicKey": row.public_key, "escrow": row.escrow}
+
+
+@router.post("/users/{user_id}/server-key", status_code=201)
+async def keep_user_key(user_id: int, body: ServerKeyIn, session: Session, employee: Employee) -> dict:
+    """A manager opened the key with the company file, for employees who have no device left with it."""
+    _require_manager(employee)
+    return await _keep_server_key(session, user_id, body.secret, employee.id)
 
 
 @router.post("/users/{user_id}/backup", status_code=201)

@@ -1774,43 +1774,48 @@ async def invoice_registry_sheet(
     return await _tt_json("GET", f"/invoice-registry/{year_id}", params=params, timeout=45.0)
 
 
-@router.post("/invoice-registry/2026/rows")
+@router.post("/invoice-registry/{year_id}/rows")
 async def invoice_registry_create_row(
+    year_id: str,
     body: dict = Body(...),
     _: dict = Depends(require_invoice_role),
 ):
-    return await _tt_json("POST", "/invoice-registry/2026/rows", json=body, timeout=30.0)
+    return await _tt_json("POST", f"/invoice-registry/{year_id}/rows", json=body, timeout=30.0)
 
 
-@router.patch("/invoice-registry/2026/rows/{row_id}")
+@router.patch("/invoice-registry/{year_id}/rows/{row_id}")
 async def invoice_registry_patch_row(
+    year_id: str,
     row_id: str,
     body: dict = Body(...),
     _: dict = Depends(require_invoice_role),
 ):
-    return await _tt_json("PATCH", f"/invoice-registry/2026/rows/{row_id}", json=body, timeout=30.0)
+    return await _tt_json("PATCH", f"/invoice-registry/{year_id}/rows/{row_id}", json=body, timeout=30.0)
 
 
-@router.put("/invoice-registry/2026/rows/{row_id}")
+@router.put("/invoice-registry/{year_id}/rows/{row_id}")
 async def invoice_registry_put_row(
+    year_id: str,
     row_id: str,
     body: dict = Body(...),
     _: dict = Depends(require_invoice_role),
 ):
-    return await _tt_json("PUT", f"/invoice-registry/2026/rows/{row_id}", json=body, timeout=30.0)
+    return await _tt_json("PUT", f"/invoice-registry/{year_id}/rows/{row_id}", json=body, timeout=30.0)
 
 
-@router.delete("/invoice-registry/2026/rows/{row_id}", status_code=204)
+@router.delete("/invoice-registry/{year_id}/rows/{row_id}", status_code=204)
 async def invoice_registry_delete_row(
+    year_id: str,
     row_id: str,
     _: dict = Depends(require_invoice_role),
 ):
-    await _tt_json("DELETE", f"/invoice-registry/2026/rows/{row_id}", timeout=30.0)
+    await _tt_json("DELETE", f"/invoice-registry/{year_id}/rows/{row_id}", timeout=30.0)
     return None
 
 
-@router.put("/invoice-registry/2026/rows")
+@router.put("/invoice-registry/{year_id}/rows")
 async def invoice_registry_replace_rows(
+    year_id: str,
     request: Request,
     body: dict = Body(...),
     _: dict = Depends(require_invoice_role),
@@ -1821,15 +1826,16 @@ async def invoice_registry_replace_rows(
     revision = str(request.query_params.get("seedRevision", "")).strip()
     if revision:
         params["seedRevision"] = revision
-    return await _tt_json("PUT", "/invoice-registry/2026/rows", json=body, params=params or None, timeout=90.0)
+    return await _tt_json("PUT", f"/invoice-registry/{year_id}/rows", json=body, params=params or None, timeout=90.0)
 
 
-@router.put("/invoice-registry/2026-system/client-name")
+@router.put("/invoice-registry/{year_id}/client-name")
 async def invoice_registry_save_client_name(
+    year_id: str,
     body: dict = Body(...),
     _: dict = Depends(require_invoice_role),
 ):
-    return await _tt_json("PUT", "/invoice-registry/2026-system/client-name", json=body, timeout=30.0)
+    return await _tt_json("PUT", f"/invoice-registry/{year_id}/client-name", json=body, timeout=30.0)
 
 
 @router.put("/invoice-registry/{year_id}/usd")

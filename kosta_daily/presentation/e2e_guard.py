@@ -25,7 +25,7 @@ async def room_requires_cipher(session: AsyncSession, room_id: int, values: list
     if any(epoch is None for epoch in epochs):
         raise HTTPException(
             status_code=409,
-            detail="Этот чат защищён сквозным шифрованием. Обновите приложение, чтобы писать в него",
+            detail="Этот чат зашифрован. Обновите приложение, чтобы писать в него",
         )
     if state.stale or any(epoch != state.epoch for epoch in epochs):
         raise HTTPException(status_code=409, detail="Ключ чата сменился. Отправьте сообщение ещё раз")

@@ -228,8 +228,8 @@ class InvoiceRegistryRepository:
     def __init__(self, session: AsyncSession):
         self._s = session
 
-    async def list_2026_rows(self, q: str | None = None) -> list[InvoiceRegistryRowModel]:
-        stmt = select(InvoiceRegistryRowModel).where(InvoiceRegistryRowModel.year == 2026)
+    async def list_manual_rows(self, year: int, q: str | None = None) -> list[InvoiceRegistryRowModel]:
+        stmt = select(InvoiceRegistryRowModel).where(InvoiceRegistryRowModel.year == year)
         if q and q.strip():
             like = f"%{q.strip()}%"
             stmt = stmt.where(
@@ -250,16 +250,17 @@ class InvoiceRegistryRepository:
         rows.sort(key=lambda row: (_seq_sort_key(row.seq_no), row.id))
         return rows
 
-    async def count_system_invoices_2026(self) -> int:
+    async def count_system_invoices(self, year: int) -> int:
         stmt = (
             select(func.count())
             .select_from(InvoiceModel)
-            .where(extract("year", InvoiceModel.issue_date) == 2026)
+            .where(extract("year", InvoiceModel.issue_date) == year)
         )
         return int((await self._s.execute(stmt)).scalar_one() or 0)
 
-    async def list_system_invoice_rows_2026(
+    async def list_system_invoice_rows(
         self,
+        year: int,
         q: str | None = None,
         *,
         authorization: str | None = None,
@@ -267,7 +268,7 @@ class InvoiceRegistryRepository:
         stmt = (
             select(InvoiceModel, TimeManagerClientModel.name)
             .join(TimeManagerClientModel, TimeManagerClientModel.id == InvoiceModel.client_id)
-            .where(extract("year", InvoiceModel.issue_date) == 2026)
+            .where(extract("year", InvoiceModel.issue_date) == year)
             .order_by(InvoiceModel.issue_date.asc(), InvoiceModel.invoice_number.asc())
         )
         if q and q.strip():
@@ -441,21 +442,23 @@ class InvoiceRegistryRepository:
             })
         return out
 
-    async def count_2026_rows(self) -> int:
-        stmt = select(func.count()).select_from(InvoiceRegistryRowModel).where(InvoiceRegistryRowModel.year == 2026)
+    async def count_manual_rows(self, year: int) -> int:
+        stmt = select(func.count()).select_from(InvoiceRegistryRowModel).where(InvoiceRegistryRowModel.year == year)
         return int((await self._s.execute(stmt)).scalar_one() or 0)
 
-    async def get_2026_row(self, row_id: str) -> InvoiceRegistryRowModel | None:
+    async def get_manual_row(self, year: int, row_id: str) -> InvoiceRegistryRowModel | None:
         stmt = select(InvoiceRegistryRowModel).where(
-            InvoiceRegistryRowModel.year == 2026,
+            InvoiceRegistryRowModel.year == year,
             InvoiceRegistryRowModel.id == row_id,
         )
         return (await self._s.execute(stmt)).scalar_one_or_none()
 
-    async def create_2026_row(self, payload: dict[str, Any], *, updated_by: int | None) -> InvoiceRegistryRowModel:
+    async def create_manual_row(
+        self, year: int, payload: dict[str, Any], *, updated_by: int | None
+    ) -> InvoiceRegistryRowModel:
         row = InvoiceRegistryRowModel(
-            id=_str(payload.get("id")).strip() or f"2026-new-{int(_now_utc().timestamp() * 1000)}",
-            year=2026,
+            id=_str(payload.get("id")).strip() or f"{year}-new-{int(_now_utc().timestamp() * 1000)}",
+            year=year,
             seq_no=_str(payload.get("seqNo")),
             billed_to=_str(payload.get("billedTo")),
             currency=_str(payload.get("currency")),
@@ -476,7 +479,7 @@ class InvoiceRegistryRepository:
         await self._s.flush()
         return row
 
-    async def patch_2026_row(self, row: InvoiceRegistryRowModel, patch: dict[str, Any], *, updated_by: int | None) -> InvoiceRegistryRowModel:
+    async def patch_manual_row(self, row: InvoiceRegistryRowModel, patch: dict[str, Any], *, updated_by: int | None) -> InvoiceRegistryRowModel:
         if "seqNo" in patch:
             row.seq_no = _str(patch.get("seqNo"))
         if "billedTo" in patch:
@@ -506,14 +509,14 @@ class InvoiceRegistryRepository:
         await self._s.flush()
         return row
 
-    async def replace_2026_rows(self, rows: list[dict[str, Any]], *, updated_by: int | None) -> int:
-        await self._s.execute(delete(InvoiceRegistryRowModel).where(InvoiceRegistryRowModel.year == 2026))
+    async def replace_manual_rows(self, year: int, rows: list[dict[str, Any]], *, updated_by: int | None) -> int:
+        await self._s.execute(delete(InvoiceRegistryRowModel).where(InvoiceRegistryRowModel.year == year))
         for idx, payload in enumerate(rows, start=1):
-            rid = _str(payload.get("id")).strip() or f"2026-{idx}"
+            rid = _str(payload.get("id")).strip() or f"{year}-{idx}"
             self._s.add(
                 InvoiceRegistryRowModel(
                     id=rid,
-                    year=2026,
+                    year=year,
                     seq_no=_str(payload.get("seqNo")),
                     billed_to=_str(payload.get("billedTo")),
                     currency=_str(payload.get("currency")),
@@ -534,10 +537,10 @@ class InvoiceRegistryRepository:
         await self._s.flush()
         return len(rows)
 
-    async def delete_2026_row(self, row_id: str) -> bool:
+    async def delete_manual_row(self, year: int, row_id: str) -> bool:
         res = await self._s.execute(
             delete(InvoiceRegistryRowModel).where(
-                InvoiceRegistryRowModel.year == 2026,
+                InvoiceRegistryRowModel.year == year,
                 InvoiceRegistryRowModel.id == row_id,
             )
         )
@@ -549,13 +552,15 @@ class InvoiceRegistryRepository:
         rows = await self._s.execute(select(model.invoice_id, model.name).where(model.name != ""))
         return {invoice_id: name for invoice_id, name in rows.all()}
 
-    async def save_client_names(self, invoice_ids: list[str], name: str, *, updated_by: int | None) -> list[str]:
-        """Set the registry name of existing 2026 invoices; returns the ids that were found."""
+    async def save_client_names(
+        self, year: int, invoice_ids: list[str], name: str, *, updated_by: int | None
+    ) -> list[str]:
+        """Set the registry name of existing invoices of the year; returns the ids that were found."""
         found = list(
             await self._s.scalars(
                 select(InvoiceModel.id).where(
                     InvoiceModel.id.in_(invoice_ids),
-                    extract("year", InvoiceModel.issue_date) == 2026,
+                    extract("year", InvoiceModel.issue_date) == year,
                 )
             )
         )

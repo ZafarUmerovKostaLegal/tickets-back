@@ -1,6 +1,6 @@
 """Storage of public and sealed keys for end-to-end encrypted chats.
 
-Everything here is either public or sealed on the client. Rows are only added.
+Everything here is either public or sealed: on the client, or with the server secret (server_keys.py). Rows are only added.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from infrastructure.models import (
     ChatE2eDeviceRequestModel,
     ChatE2eEpochModel,
     ChatE2eRoomKeyModel,
+    ChatE2eServerKeyModel,
     ChatE2eUserKeyModel,
     ChatRoomMemberModel,
     ChatRoomModel,
@@ -79,6 +80,19 @@ class E2eRepository:
             .order_by(ChatE2eBackupModel.id.desc())
             .limit(1)
         )
+
+    def add_server_key(self, user_id: int, sealed: str, *, actor_id: int) -> None:
+        self._session.add(
+            ChatE2eServerKeyModel(user_id=user_id, sealed=sealed, created_by_user_id=actor_id, created_at=_now())
+        )
+
+    async def server_keys(self, user_id: int | None = None) -> dict[int, str]:
+        """The newest sealed key of each employee, or of one of them."""
+        model = ChatE2eServerKeyModel
+        stmt = select(model.user_id, model.sealed).order_by(model.id)
+        if user_id is not None:
+            stmt = stmt.where(model.user_id == user_id)
+        return {int(uid): sealed for uid, sealed in (await self._session.execute(stmt)).all()}
 
     async def add_device_request(self, user_id: int, *, label: str, commitment: str) -> ChatE2eDeviceRequestModel:
         row = ChatE2eDeviceRequestModel(

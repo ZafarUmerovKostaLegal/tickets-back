@@ -278,7 +278,7 @@ def test_new_recovery_code_is_for_managers_and_keeps_old_backups(chat):
     fresh = base64.b64encode(b"n" * 60).decode()
     for method, path in (("GET", "/e2e/users"), ("GET", "/e2e/users/2/escrow"), ("POST", "/e2e/users/2/backup")):
         assert chat.call(3, method, path, json={"backup": fresh}).status_code == 403
-    assert chat.boss("GET", "/e2e/users").json() == {"userIds": [2]}
+    assert chat.boss("GET", "/e2e/users").json() == {"userIds": [2], "withoutServerKey": []}
     assert chat.boss("GET", "/e2e/users/2/escrow").json() == {"publicKey": PUB, "escrow": SEALED}
     assert chat.boss("POST", "/e2e/users/2/backup", json={"backup": fresh}).status_code == 201
     assert chat.call(2, "GET", "/e2e/status").json()["backup"] == fresh

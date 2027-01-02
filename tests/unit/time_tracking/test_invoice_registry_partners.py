@@ -147,7 +147,7 @@ def test_system_registry_row_carries_partner_shares(tmp_path, monkeypatch):
                     quantity=Decimal(1), unit_amount=Decimal(total), line_total=Decimal(total), time_entry_id=f"e{n}",
                 ))
             await s.commit()
-            row = (await InvoiceRegistryRepository(s).list_system_invoice_rows_2026())[0]
+            row = (await InvoiceRegistryRepository(s).list_system_invoice_rows(2026))[0]
             assert row["partner"] == "AAA, NFH, SHMYU"
             assert row["partnerShares"] == "AAA=0.700000;NFH=0.150000;SHMYU=0.150000"
         await engine.dispose()

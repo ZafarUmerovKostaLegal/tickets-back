@@ -183,10 +183,10 @@ def test_registry_row_shows_the_amount_printed_in_the_pdf(tmp_path):
             s.add(inv)
             await s.commit()
             repo = InvoiceRegistryRepository(s)
-            assert (await repo.list_system_invoice_rows_2026())[0]["pdfAmount"] == ""
+            assert (await repo.list_system_invoice_rows(2026))[0]["pdfAmount"] == ""
             set_invoice_total(inv, Decimal("1500"))
             await s.commit()
-            row = (await repo.list_system_invoice_rows_2026())[0]
+            row = (await repo.list_system_invoice_rows(2026))[0]
             assert (row["amount"], row["pdfAmount"], row["balance"]) == ("1,500.00", "1,468.90", "1,500.00")
         await engine.dispose()
 
